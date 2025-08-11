@@ -29,6 +29,8 @@
 #define IIS2DH_SENSITIVITY_MG   1.0f
 #define IIS2DH_MG_TO_M_S2       0.00980665f  // 1 mg = ~0.00980665 m/s^2
 
+void IIS2DH_SetI2C(I2C_HandleTypeDef *hi2c);
+
 // Function prototypes
 HAL_StatusTypeDef IIS2DH_Init(I2C_HandleTypeDef *hi2c);
 HAL_StatusTypeDef IIS2DH_ReadXYZ(I2C_HandleTypeDef *hi2c, int16_t *x, int16_t *y, int16_t *z);

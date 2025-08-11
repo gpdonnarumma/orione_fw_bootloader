@@ -7,6 +7,7 @@
 
 #include "STTS22HTR.h"
 
+
 /**
  * @brief  Initialize STTS22HTR in one-shot mode
  * @param  dev   Pointer to device handle

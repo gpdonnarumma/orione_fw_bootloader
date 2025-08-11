@@ -11,7 +11,7 @@
 #include "app_sensor.h"
 #include "app_packets.h"
 #include "app_transmission.h"
-
+#include "i2c.h"
 #include "iis2dh.h"
 #include "STTS22HTR.h"
 
@@ -27,7 +27,6 @@ static TimerHandle_t sensorTimer = NULL;
  * la struttura del termometro. In un progetto reale questi handle
  * sarebbero creati e inizializzati in main.c e passati ai moduli.
  */
-static I2C_HandleTypeDef hi2c1;
 static STTS22HTR_HandleTypeDef htemp;
 
 /* Ultimi valori di inclinazione per il confronto. */
