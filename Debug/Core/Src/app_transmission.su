@@ -1,0 +1,3 @@
+../Core/Src/app_transmission.c:29:6:app_transmission_init	32	static
+../Core/Src/app_transmission.c:43:6:app_transmission_send	16	static
+../Core/Src/app_transmission.c:52:6:app_transmission_task	368	static

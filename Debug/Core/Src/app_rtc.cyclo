@@ -1,0 +1,7 @@
+../Core/Src/app_rtc.c:29:13:rtc_timer_callback	3
+../Core/Src/app_rtc.c:41:6:app_rtc_init	1
+../Core/Src/app_rtc.c:64:6:app_rtc_schedule_periodic	3
+../Core/Src/app_rtc.c:80:6:app_rtc_schedule_vibration	3
+../Core/Src/app_rtc.c:94:6:app_rtc_start_window	2
+../Core/Src/app_rtc.c:108:12:app_rtc_wait_event	3
+../Core/Src/app_rtc.c:121:6:app_rtc_wakeup_handler	1

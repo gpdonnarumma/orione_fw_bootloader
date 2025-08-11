@@ -1,0 +1,3 @@
+../Core/Src/app_transmission.c:29:6:app_transmission_init	1
+../Core/Src/app_transmission.c:43:6:app_transmission_send	3
+../Core/Src/app_transmission.c:52:6:app_transmission_task	7

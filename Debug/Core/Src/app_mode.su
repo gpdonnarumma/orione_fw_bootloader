@@ -1,0 +1,4 @@
+../Core/Src/app_mode.c:24:6:app_mode_init	8	static
+../Core/Src/app_mode.c:39:6:app_mode_set	16	static
+../Core/Src/app_mode.c:62:12:app_mode_get	4	static
+../Core/Src/app_mode.c:67:6:app_mode_task	96	static

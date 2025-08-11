@@ -1,0 +1,2 @@
+../Core/Src/app_cli.c:29:6:app_cli_init	1
+../Core/Src/app_cli.c:40:6:app_cli_task	11

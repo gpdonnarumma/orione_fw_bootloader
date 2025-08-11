@@ -1,0 +1,5 @@
+../Core/Src/app_sensor.c:46:6:app_sensor_init	16	static
+../Core/Src/app_sensor.c:67:6:app_sensor_start	24	static
+../Core/Src/app_sensor.c:74:13:sensor_timer_callback	88	static
+../Core/Src/app_sensor.c:114:6:app_sensor_task	16	static
+../Core/Src/app_sensor.c:128:6:app_sensor_get_last	24	static

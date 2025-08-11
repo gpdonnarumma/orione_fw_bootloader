@@ -1,0 +1,3 @@
+../Core/Src/app_setup.c:26:6:app_setup_init	1
+../Core/Src/app_setup.c:36:6:app_setup_start	2
+../Core/Src/app_setup.c:43:6:app_setup_task	2

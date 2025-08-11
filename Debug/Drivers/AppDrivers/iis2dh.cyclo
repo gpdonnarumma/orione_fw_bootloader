@@ -1,0 +1,5 @@
+../Drivers/AppDrivers/iis2dh.c:7:26:IIS2DH_WriteReg	1
+../Drivers/AppDrivers/iis2dh.c:12:26:IIS2DH_ReadRegs	1
+../Drivers/AppDrivers/iis2dh.c:17:19:IIS2DH_Init	3
+../Drivers/AppDrivers/iis2dh.c:32:19:IIS2DH_ReadXYZ	2
+../Drivers/AppDrivers/iis2dh.c:47:19:IIS2DH_ReadTilt	2

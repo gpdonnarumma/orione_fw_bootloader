@@ -1,0 +1,3 @@
+../Core/Src/app_alarm.c:32:6:app_alarm_init	1
+../Core/Src/app_alarm.c:45:6:app_alarm_irq_handler	3
+../Core/Src/app_alarm.c:54:6:app_alarm_task	10

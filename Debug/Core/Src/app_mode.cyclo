@@ -1,0 +1,4 @@
+../Core/Src/app_mode.c:24:6:app_mode_init	1
+../Core/Src/app_mode.c:39:6:app_mode_set	4
+../Core/Src/app_mode.c:62:12:app_mode_get	1
+../Core/Src/app_mode.c:67:6:app_mode_task	9
