@@ -26,6 +26,9 @@
 #include "app_sensor.h"
 #include "app_alarm.h"
 #include "app_transmission.h"
+#include "app_cli.h"
+#include "app_setup.h"
+#include "app_mode.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -66,7 +69,7 @@ osThreadId defaultTaskHandle;
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
-//static void MX_I2C1_Init(void);
+
 static void MX_QUADSPI_Init(void);
 static void MX_UART5_Init(void);
 static void MX_USART1_UART_Init(void);
@@ -83,6 +86,10 @@ void app_sensor_init(void);
 void app_sensor_start(void);
 void app_alarm_init(void);
 void app_transmission_init(void);
+
+extern void app_cli_task(void *argument);
+extern void app_setup_task(void *argument);
+extern void app_mode_task(void *argument);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -91,6 +98,10 @@ void app_transmission_init(void);
 static void SensorTaskAdapter     (void const *arg){ app_sensor_task((void*)arg); }
 static void AlarmTaskAdapter      (void const *arg){ app_alarm_task((void*)arg); }
 static void TransmissionTaskAdapter(void const *arg){ app_transmission_task((void*)arg); }
+
+static void CliTaskAdapter   (void const *arg) { app_cli_task   ((void*)arg); }
+static void SetupTaskAdapter (void const *arg) { app_setup_task ((void*)arg); }
+static void ModeTaskAdapter  (void const *arg) { app_mode_task  ((void*)arg); }
 /* USER CODE END 0 */
 
 /**
@@ -802,26 +813,6 @@ static void MX_GPIO_Init(void)
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
   /* USER CODE END MX_GPIO_Init_2 */
-
-  /* USER CODE BEGIN LowPower_GPIO_PA0_EXTI */
-  GPIO_InitTypeDef gi = {0};
-  __HAL_RCC_GPIOA_CLK_ENABLE();
-
-  /* PA0: EXTI0 (rising: dipende da sensori) */
-  gi.Pin  = GPIO_PIN_0;
-  gi.Mode = GPIO_MODE_IT_RISING;        // o FALLING secondo il livello del pin INT
-  gi.Pull = GPIO_NOPULL;                 // o PULLDOWN se il sensore è open-drain
-  HAL_GPIO_Init(GPIOA, &gi);
-
-  /* NVIC per EXTI0 */
-  HAL_NVIC_SetPriority(EXTI0_IRQn, 5, 0);    // 5 o > configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY
-  HAL_NVIC_EnableIRQ(EXTI0_IRQn);
-
-  /* PA0: abilita anche come WakeUp pin 1 */
-  __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WUF1);       // clear eventuali wake precedenti
-  HAL_PWR_EnableWakeUpPin(PWR_WAKEUP_PIN1_HIGH); // o _LOW se l’INT è attivo-basso
-  /* USER CODE END LowPower_GPIO_PA0_EXTI */
-
 }
 
 /* USER CODE BEGIN 4 */
@@ -843,15 +834,23 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 void StartDefaultTask(void const * argument)
 {
   /* USER CODE BEGIN 5 */
-	/* 1) Inizializza i moduli applicativi (code/semafori/timer/driver) */
+	/* Inizializza i moduli applicativi (code/semafori/timer/driver) */
 	  app_transmission_init();
 	  app_sensor_init();
 	  app_alarm_init();
 
-	  /* 2) Crea i thread applicativi (priorità e stack ragionevoli) */
+	  app_setup_init();
+	  app_mode_init();
+	  app_cli_init();
+
+	  /* Crea i thread applicativi (priorità e stack ragionevoli) */
 	  osThreadId txTaskHandle     = NULL;
 	  osThreadId sensorTaskHandle = NULL;
 	  osThreadId alarmTaskHandle  = NULL;
+
+	  osThreadId cliTaskHandle   = NULL;
+	  osThreadId setupTaskHandle = NULL;
+	  osThreadId modeTaskHandle  = NULL;
 
 	  osThreadDef(TxTask,      TransmissionTaskAdapter, osPriorityAboveNormal, 0, 512);
 	  txTaskHandle = osThreadCreate(osThread(TxTask), NULL);
@@ -862,12 +861,24 @@ void StartDefaultTask(void const * argument)
 	  osThreadDef(AlarmTask,   AlarmTaskAdapter,       osPriorityHigh,         0, 384);
 	  alarmTaskHandle = osThreadCreate(osThread(AlarmTask), NULL);
 
-	  /* 3) Avvia il timer periodico dei sensori */
+	  /*  Avvia il timer periodico dei sensori */
 	  app_sensor_start();
 
-	  /* (Opzionale) puoi terminare il defaultTask se non serve più:
-	     vTaskDelete(NULL);  // richiede FreeRTOS.h
-	     In alternativa, lascialo dormire per non consumare CPU. */
+	  /* CLI: priorità bassa, stack 512 (puoi variare più avanti) */
+	  osThreadDef(CliTask,   CliTaskAdapter,   osPriorityBelowNormal, 0, 512);
+	  cliTaskHandle = osThreadCreate(osThread(CliTask), NULL);
+
+	  /* SETUP: priorità bassa, stack 512 */
+	  osThreadDef(SetupTask, SetupTaskAdapter, osPriorityBelowNormal, 0, 512);
+	  setupTaskHandle = osThreadCreate(osThread(SetupTask), NULL);
+
+	  /* MODE: priorità normale, stack 512 */
+	  osThreadDef(ModeTask,  ModeTaskAdapter,  osPriorityNormal,      0, 512);
+	  modeTaskHandle = osThreadCreate(osThread(ModeTask), NULL);
+
+
+
+
 
 	  for(;;)
 	  {

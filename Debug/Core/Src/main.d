@@ -53,7 +53,8 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
  ../Middlewares/Third_Party/FreeRTOS/Source/include/event_groups.h \
  ../Middlewares/Third_Party/FreeRTOS/Source/include/timers.h \
  ../Core/Inc/i2c.h ../Core/Inc/app_sensor.h ../Core/Inc/app_alarm.h \
- ../Core/Inc/app_transmission.h ../Core/Inc/app_packets.h
+ ../Core/Inc/app_transmission.h ../Core/Inc/app_packets.h \
+ ../Core/Inc/app_cli.h ../Core/Inc/app_setup.h ../Core/Inc/app_mode.h
 ../Core/Inc/main.h:
 ../Drivers/STM32L4xx_HAL_Driver/Inc/stm32l4xx_hal.h:
 ../Core/Inc/stm32l4xx_hal_conf.h:
@@ -113,3 +114,6 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
 ../Core/Inc/app_alarm.h:
 ../Core/Inc/app_transmission.h:
 ../Core/Inc/app_packets.h:
+../Core/Inc/app_cli.h:
+../Core/Inc/app_setup.h:
+../Core/Inc/app_mode.h:
