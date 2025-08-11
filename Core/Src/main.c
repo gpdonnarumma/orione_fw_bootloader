@@ -850,10 +850,35 @@ static void MX_GPIO_Init(void)
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
   /* USER CODE END MX_GPIO_Init_2 */
+
+  /* USER CODE BEGIN LowPower_GPIO_PA0_EXTI */
+  GPIO_InitTypeDef gi = {0};
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+
+  /* PA0: EXTI0 (rising: dipende da sensori) */
+  gi.Pin  = GPIO_PIN_0;
+  gi.Mode = GPIO_MODE_IT_RISING;        // o FALLING secondo il livello del pin INT
+  gi.Pull = GPIO_NOPULL;                 // o PULLDOWN se il sensore è open-drain
+  HAL_GPIO_Init(GPIOA, &gi);
+
+  /* NVIC per EXTI0 */
+  HAL_NVIC_SetPriority(EXTI0_IRQn, 5, 0);    // 5 o > configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY
+  HAL_NVIC_EnableIRQ(EXTI0_IRQn);
+
+  /* PA0: abilita anche come WakeUp pin 1 */
+  __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WUF1);       // clear eventuali wake precedenti
+  HAL_PWR_EnableWakeUpPin(PWR_WAKEUP_PIN1_HIGH); // o _LOW se l’INT è attivo-basso
+  /* USER CODE END LowPower_GPIO_PA0_EXTI */
+
 }
 
 /* USER CODE BEGIN 4 */
-
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+    if (GPIO_Pin == GPIO_PIN_0) {
+        app_alarm_irq_handler();   // segnala il semaforo
+    }
+}
 /* USER CODE END 4 */
 
 /* USER CODE BEGIN Header_StartDefaultTask */

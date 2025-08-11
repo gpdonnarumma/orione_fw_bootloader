@@ -86,7 +86,8 @@ void app_transmission_task(void *argument)
                     PrintDebugPort("[Tx] Errore HTTP GET (tentativo %d)\r\n", attempt + 1);
                 }
                 /* Chiude sempre il bearer se aperto (potrebbe essere stato aperto
-                 * dalla funzione HTTP) e spegne il modem. */                MDM_PowerOff(&hmodem);
+                 * dalla funzione HTTP) e spegne il modem. */
+                MDM_PowerOff(&hmodem);
             }
             if (!success) {
                 PrintDebugPort("[Tx] Trasmissione fallita dopo i tentativi\r\n");
