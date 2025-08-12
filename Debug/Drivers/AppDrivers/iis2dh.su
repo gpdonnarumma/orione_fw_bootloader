@@ -1,9 +1,9 @@
 ../Drivers/AppDrivers/iis2dh.c:9:6:IIS2DH_SetI2C	16	static
 ../Drivers/AppDrivers/iis2dh.c:15:34:IIS2DH_SelectBus	16	static
-../Drivers/AppDrivers/iis2dh.c:21:26:IIS2DH_WriteReg	32	static
-../Drivers/AppDrivers/iis2dh.c:26:26:IIS2DH_ReadRegs	40	static
-../Drivers/AppDrivers/iis2dh.c:33:26:IIS2DH_WriteRegBus	32	static
-../Drivers/AppDrivers/iis2dh.c:40:26:IIS2DH_ReadRegsBus	40	static
-../Drivers/AppDrivers/iis2dh.c:55:19:IIS2DH_Init	24	static
-../Drivers/AppDrivers/iis2dh.c:76:19:IIS2DH_ReadXYZ	40	static
-../Drivers/AppDrivers/iis2dh.c:95:19:IIS2DH_ReadTilt	64	static
+../Drivers/AppDrivers/iis2dh.c:23:26:IIS2DH_WriteReg	32	static
+../Drivers/AppDrivers/iis2dh.c:28:26:IIS2DH_ReadRegs	40	static
+../Drivers/AppDrivers/iis2dh.c:35:26:IIS2DH_WriteRegBus	32	static
+../Drivers/AppDrivers/iis2dh.c:42:26:IIS2DH_ReadRegsBus	40	static
+../Drivers/AppDrivers/iis2dh.c:57:19:IIS2DH_Init	24	static
+../Drivers/AppDrivers/iis2dh.c:78:19:IIS2DH_ReadXYZ	40	static
+../Drivers/AppDrivers/iis2dh.c:97:19:IIS2DH_ReadTilt	64	static

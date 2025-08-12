@@ -14,7 +14,9 @@ void IIS2DH_SetI2C(I2C_HandleTypeDef *hi2c)
 // Helper: risolve quale handle usare (interno oppure fallback sul parametro)
 static inline I2C_HandleTypeDef *IIS2DH_SelectBus(I2C_HandleTypeDef *fallback)
 {
-    return (s_hi2c != NULL) ? s_hi2c : fallback;
+	return fallback;
+
+    //return (s_hi2c != NULL) ? s_hi2c : fallback;
 }
 
 // Write a single byte to a register

@@ -28,7 +28,7 @@ static TimerHandle_t sensorTimer = NULL;
  * sarebbero creati e inizializzati in main.c e passati ai moduli.
  */
 static STTS22HTR_HandleTypeDef htemp;
-
+extern I2C_HandleTypeDef hi2c1;
 /* Ultimi valori di inclinazione per il confronto. */
 static float lastTiltX = 0.0f;
 static float lastTiltY = 0.0f;
@@ -50,6 +50,9 @@ void app_sensor_init(void)
                                pdTRUE,
                                NULL,
                                sensor_timer_callback);
+
+    //ACCENDE I SENSORI
+    //HAL_GPIO_WritePin(GPIOA, VMEMS_EN_Pin, GPIO_PIN_SET);
 
     /* Inizializzazione sensori: accelerometro e termometro. Poiché
      * questo è un esempio di scheletro, non è presente una vera

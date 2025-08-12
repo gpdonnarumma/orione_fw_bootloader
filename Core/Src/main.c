@@ -29,6 +29,8 @@
 #include "app_cli.h"
 #include "app_setup.h"
 #include "app_mode.h"
+#include <stdio.h>
+#include <stdarg.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -48,6 +50,8 @@
 
 /* Private variables ---------------------------------------------------------*/
 ADC_HandleTypeDef hadc1;
+
+I2C_HandleTypeDef hi2c1;
 
 QSPI_HandleTypeDef hqspi;
 
@@ -69,7 +73,7 @@ osThreadId defaultTaskHandle;
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
-
+static void MX_I2C1_Init(void);
 static void MX_QUADSPI_Init(void);
 static void MX_UART5_Init(void);
 static void MX_USART1_UART_Init(void);
@@ -94,6 +98,8 @@ extern void app_mode_task(void *argument);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+
 /* Adapter: CMSIS usa (void const*), i task sono (void*) */
 static void SensorTaskAdapter     (void const *arg){ app_sensor_task((void*)arg); }
 static void AlarmTaskAdapter      (void const *arg){ app_alarm_task((void*)arg); }
@@ -165,7 +171,7 @@ int main(void)
 
   /* Create the thread(s) */
   /* definition and creation of defaultTask */
-  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
+  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 768);
   defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
@@ -318,6 +324,53 @@ static void MX_ADC1_Init(void)
 
 }
 
+/**
+  * @brief I2C1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_I2C1_Init(void)
+{
+
+  /* USER CODE BEGIN I2C1_Init 0 */
+
+  /* USER CODE END I2C1_Init 0 */
+
+  /* USER CODE BEGIN I2C1_Init 1 */
+
+  /* USER CODE END I2C1_Init 1 */
+  hi2c1.Instance = I2C1;
+  hi2c1.Init.Timing = 0x00503D58;
+  hi2c1.Init.OwnAddress1 = 0;
+  hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c1.Init.OwnAddress2 = 0;
+  hi2c1.Init.OwnAddress2Masks = I2C_OA2_NOMASK;
+  hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Analogue filter
+  */
+  if (HAL_I2CEx_ConfigAnalogFilter(&hi2c1, I2C_ANALOGFILTER_ENABLE) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Digital filter
+  */
+  if (HAL_I2CEx_ConfigDigitalFilter(&hi2c1, 0) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN I2C1_Init 2 */
+
+  /* USER CODE END I2C1_Init 2 */
+
+}
 
 /**
   * @brief QUADSPI Initialization Function
@@ -626,7 +679,7 @@ static void MX_UART5_Init(void)
 
   /* USER CODE END UART5_Init 1 */
   huart5.Instance = UART5;
-  huart5.Init.BaudRate = 9600;
+  huart5.Init.BaudRate = 115200;
   huart5.Init.WordLength = UART_WORDLENGTH_8B;
   huart5.Init.StopBits = UART_STOPBITS_1;
   huart5.Init.Parity = UART_PARITY_NONE;
@@ -834,56 +887,66 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 void StartDefaultTask(void const * argument)
 {
   /* USER CODE BEGIN 5 */
-	/* Inizializza i moduli applicativi (code/semafori/timer/driver) */
-	  app_transmission_init();
-	  app_sensor_init();
-	  app_alarm_init();
+  /* Handle (facoltativi): se non li usi, puoi anche non salvarli */
+  osThreadId txTaskHandle     = NULL;
+  osThreadId sensorTaskHandle = NULL;
+  osThreadId alarmTaskHandle  = NULL;
+  osThreadId cliTaskHandle    = NULL;
+  //osThreadId setupTaskHandle  = NULL;
+  //osThreadId modeTaskHandle   = NULL;
 
-	  app_setup_init();
-	  app_mode_init();
-	  app_cli_init();
+  PrintDebugPort("\r\n[BOOT] Orione Firmware START\r\n");
 
-	  /* Crea i thread applicativi (priorità e stack ragionevoli) */
-	  osThreadId txTaskHandle     = NULL;
-	  osThreadId sensorTaskHandle = NULL;
-	  osThreadId alarmTaskHandle  = NULL;
+  /* 1) Inizializzazioni NON bloccanti */
+  app_transmission_init();
 
-	  osThreadId cliTaskHandle   = NULL;
-	  osThreadId setupTaskHandle = NULL;
-	  osThreadId modeTaskHandle  = NULL;
+  HAL_GPIO_WritePin(GPIOA, VMEMS_EN_Pin, GPIO_PIN_SET);
+  app_sensor_init();
+  PrintDebugPort("[BOOT] Orione sensors init\r\n");
 
-	  osThreadDef(TxTask,      TransmissionTaskAdapter, osPriorityAboveNormal, 0, 512);
-	  txTaskHandle = osThreadCreate(osThread(TxTask), NULL);
+  app_alarm_init();
 
-	  osThreadDef(SensorTask,  SensorTaskAdapter,      osPriorityNormal,       0, 384);
-	  sensorTaskHandle = osThreadCreate(osThread(SensorTask), NULL);
+  /* 2) CLI: inizializza e CREA SUBITO il task, così stampa il menu al boot */
+  app_cli_init();
+  osThreadDef(CliTask,   CliTaskAdapter,   osPriorityBelowNormal, 0, 512);
+  cliTaskHandle = osThreadCreate(osThread(CliTask), NULL);
+  if (cliTaskHandle == NULL) {
+    PrintDebugPort("[ERR] CLI task create failed\r\n");
+  } else {
+    PrintDebugPort("[BOOT] CLI task started\r\n");
+  }
 
-	  osThreadDef(AlarmTask,   AlarmTaskAdapter,       osPriorityHigh,         0, 384);
-	  alarmTaskHandle = osThreadCreate(osThread(AlarmTask), NULL);
+  PrintDebugPort("[BOOT] zzz (continua avvio)\r\n");
 
-	  /*  Avvia il timer periodico dei sensori */
-	  app_sensor_start();
+  /* 3) Avvia il timer periodico dei sensori (non blocca) */
+  app_sensor_start();
 
-	  /* CLI: priorità bassa, stack 512 (puoi variare più avanti) */
-	  osThreadDef(CliTask,   CliTaskAdapter,   osPriorityBelowNormal, 0, 512);
-	  cliTaskHandle = osThreadCreate(osThread(CliTask), NULL);
+  /* 4) Crea gli ALTRI task applicativi */
+  osThreadDef(TxTask,      TransmissionTaskAdapter, osPriorityAboveNormal, 0, 512);
+  txTaskHandle = osThreadCreate(osThread(TxTask), NULL);
 
-	  /* SETUP: priorità bassa, stack 512 */
-	  osThreadDef(SetupTask, SetupTaskAdapter, osPriorityBelowNormal, 0, 512);
-	  setupTaskHandle = osThreadCreate(osThread(SetupTask), NULL);
+  osThreadDef(SensorTask,  SensorTaskAdapter,      osPriorityNormal,       0, 384);
+  sensorTaskHandle = osThreadCreate(osThread(SensorTask), NULL);
 
-	  /* MODE: priorità normale, stack 512 */
-	  osThreadDef(ModeTask,  ModeTaskAdapter,  osPriorityNormal,      0, 512);
-	  modeTaskHandle = osThreadCreate(osThread(ModeTask), NULL);
+  osThreadDef(AlarmTask,   AlarmTaskAdapter,       osPriorityHigh,         0, 384);
+  alarmTaskHandle = osThreadCreate(osThread(AlarmTask), NULL);
 
+  /* 5) (Opzionale) Iniz dei moduli che POTREBBERO bloccare: mettili SOLO dopo
+        che i task critici sono stati creati (così la CLI è già operativa).
+        Se queste funzioni attendono eventi (es. app_rtc_wait_event), spostare
+        quell’attesa dentro i rispettivi task per evitare blocchi qui. */
+  //PrintDebugPort("[BOOT] before app_setup_init\r\n");
+  //app_setup_init();
+  //PrintDebugPort("[BOOT] after  app_setup_init\r\n");
 
+  //PrintDebugPort("[BOOT] before app_mode_init\r\n");
+  //app_mode_init();
+  //PrintDebugPort("[BOOT] after  app_mode_init\r\n");
 
-
-
-	  for(;;)
-	  {
-	    osDelay(1000);
-	  }
+  /* Loop del default task */
+  for (;;) {
+    osDelay(1000);
+  }
   /* USER CODE END 5 */
 }
 

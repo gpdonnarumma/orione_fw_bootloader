@@ -12,6 +12,8 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
+#include "stm32l4xx_hal.h"
+#include "main.h"
 
 /* Inizializza i driver dei sensori e le risorse del modulo. */
 void app_sensor_init(void);
