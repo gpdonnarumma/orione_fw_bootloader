@@ -16,9 +16,13 @@ extern "C" {
 #endif
 
 /* I2C 7-bit addresses based on ADDR pin connection */
+// ADDR = VDD (pull-up to VDD)
 #define STTS22HTR_I2C_ADDR_VDD        ((uint8_t)0x38)
+// ADDR = 15 kΩ to VDD
 #define STTS22HTR_I2C_ADDR_PULLUP15K  ((uint8_t)0x3C)
+// ADDR = 56 kΩ to VDD
 #define STTS22HTR_I2C_ADDR_PULLUP56K  ((uint8_t)0x3E)
+// ADDR = GND
 #define STTS22HTR_I2C_ADDR_GND        ((uint8_t)0x3F)
 
 /* STTS22HTR register map */

@@ -63,10 +63,10 @@ void Error_Handler(void);
 #define MDM_RI_GPIO_Port GPIOC
 #define DBG_LED_RED_Pin GPIO_PIN_0
 #define DBG_LED_RED_GPIO_Port GPIOH
-#define CAM_D0_Pin GPIO_PIN_0
-#define CAM_D0_GPIO_Port GPIOC
-#define CAM_D1_Pin GPIO_PIN_1
-#define CAM_D1_GPIO_Port GPIOC
+#define CAM_LPUART1_RX_Pin GPIO_PIN_0
+#define CAM_LPUART1_RX_GPIO_Port GPIOC
+#define CAM_LPUART1_TX_Pin GPIO_PIN_1
+#define CAM_LPUART1_TX_GPIO_Port GPIOC
 #define CAM_D2_Pin GPIO_PIN_2
 #define CAM_D2_GPIO_Port GPIOC
 #define CAM_D3_Pin GPIO_PIN_3

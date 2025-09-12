@@ -2,16 +2,12 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : Main program body
+  * @brief          : Orion IoT Device - Main program
   ******************************************************************************
   * @attention
   *
   * Copyright (c) 2025 STMicroelectronics.
   * All rights reserved.
-  *
-  * This software is licensed under terms that can be found in the LICENSE file
-  * in the root directory of this software component.
-  * If no LICENSE file comes with this software, it is provided AS-IS.
   *
   ******************************************************************************
   */
@@ -22,36 +18,40 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "i2c.h"
-#include "app_sensor.h"
-#include "app_alarm.h"
-#include "app_transmission.h"
-#include "app_cli.h"
-#include "app_setup.h"
-#include "app_mode.h"
+#include "orion_config.h"
+#include "orion_types.h"
+#include "orion_sensors.h"
+#include "orion_modem.h"
+#include "orion_power.h"
+#include "orion_gnss.h"
+#include "orion_gnss_integration.h"
+#include "orion_camera.h"
 #include <stdio.h>
+#include <string.h>
 #include <stdarg.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
 ADC_HandleTypeDef hadc1;
 
 I2C_HandleTypeDef hi2c1;
+
+UART_HandleTypeDef hlpuart1;
+UART_HandleTypeDef huart5;
+UART_HandleTypeDef huart1;
+UART_HandleTypeDef huart2;
 
 QSPI_HandleTypeDef hqspi;
 
@@ -61,13 +61,39 @@ TIM_HandleTypeDef htim1;
 TIM_HandleTypeDef htim8;
 TIM_HandleTypeDef htim15;
 
-UART_HandleTypeDef huart5;
-UART_HandleTypeDef huart1;
-UART_HandleTypeDef huart2;
-
 osThreadId defaultTaskHandle;
 /* USER CODE BEGIN PV */
+// Global system state
+static orion_system_state_t g_system_state = ORION_STATE_BOOT;
+static orion_system_config_t g_system_config = {0};
 
+// FreeRTOS handles
+static osThreadId cli_task_handle = NULL;
+static osThreadId sensor_task_handle = NULL;
+static osThreadId modem_task_handle = NULL;
+static osThreadId power_task_handle = NULL;
+static osThreadId gnss_task_handle = NULL;
+static osThreadId camera_task_handle = NULL;
+
+// Inter-task communication
+static osMessageQId event_queue_handle = NULL;
+static osSemaphoreId sensor_interrupt_sem = NULL;
+static osSemaphoreId modem_request_sem = NULL;
+static osSemaphoreId camera_request_sem = NULL;
+
+// Sensor data storage
+static orion_sensor_data_t g_sensor_data = {0};
+static osMutexId sensor_data_mutex = NULL;
+
+// GNSS data storage  //
+static orion_gnss_position_t g_gnss_position = {0};
+static osMutexId gnss_data_mutex = NULL;
+static bool g_gnss_enabled = false;
+
+// Camera data storage
+static orion_camera_data_t g_camera_data = {0};
+static osMutexId camera_data_mutex = NULL;
+static bool g_camera_enabled = false;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -83,31 +109,152 @@ static void MX_RTC_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_TIM8_Init(void);
 static void MX_TIM15_Init(void);
+static void MX_LPUART1_UART_Init(void);
 void StartDefaultTask(void const * argument);
 
 /* USER CODE BEGIN PFP */
-void app_sensor_init(void);
-void app_sensor_start(void);
-void app_alarm_init(void);
-void app_transmission_init(void);
+// Task prototypes
+static void CLI_Task(void const *argument);
+static void Sensor_Task(void const *argument);
+static void Modem_Task(void const *argument);
+static void PowerMgr_Task(void const *argument);
+static void GNSS_Task(void const *argument);
+static void Camera_Task(void const *argument);
 
-extern void app_cli_task(void *argument);
-extern void app_setup_task(void *argument);
-extern void app_mode_task(void *argument);
+// System functions
+static void Orion_SystemInit(void);
+static void Orion_CreateTasks(void);
+static void Orion_ConfigureInterrupts(void);
+static void Orion_ConfigureLowPower(void);
+
+// GNSS helper functions
+static orion_gnss_position_t Orion_GetGNSSData(void);
+static void Orion_SetGNSSData(const orion_gnss_position_t *position);
+
+// Camera helper functions
+static orion_camera_data_t Orion_GetCameraData(void);
+static void Orion_SetCameraData(const orion_camera_data_t *data);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+/**
+ * @brief Debug print function
+ */
+void Debug_Printf(const char *format, ...)
+{
+    char buffer[128];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
 
-/* Adapter: CMSIS usa (void const*), i task sono (void*) */
-static void SensorTaskAdapter     (void const *arg){ app_sensor_task((void*)arg); }
-static void AlarmTaskAdapter      (void const *arg){ app_alarm_task((void*)arg); }
-static void TransmissionTaskAdapter(void const *arg){ app_transmission_task((void*)arg); }
+    HAL_UART_Transmit(&huart1, (uint8_t*)buffer, strlen(buffer), 1000);
+}
 
-static void CliTaskAdapter   (void const *arg) { app_cli_task   ((void*)arg); }
-static void SetupTaskAdapter (void const *arg) { app_setup_task ((void*)arg); }
-static void ModeTaskAdapter  (void const *arg) { app_mode_task  ((void*)arg); }
+/**
+ * @brief Get current sensor data (thread-safe)
+ */
+orion_sensor_data_t Orion_GetSensorData(void)
+{
+    orion_sensor_data_t data = {0};
+
+    if (osMutexWait(sensor_data_mutex, 100) == osOK) {
+        data = g_sensor_data;
+        osMutexRelease(sensor_data_mutex);
+    }
+
+    return data;
+}
+
+/**
+ * @brief Set current sensor data (thread-safe)
+ */
+void Orion_SetSensorData(const orion_sensor_data_t *data)
+{
+    if (osMutexWait(sensor_data_mutex, 100) == osOK) {
+        g_sensor_data = *data;
+        osMutexRelease(sensor_data_mutex);
+    }
+}
+
+/**
+ * @brief Get/Set system state
+ */
+orion_system_state_t Orion_GetSystemState(void)
+{
+    return g_system_state;
+}
+
+void Orion_SetSystemState(orion_system_state_t state)
+{
+    g_system_state = state;
+    Debug_Printf("[STATE] Changed to: %d\r\n", state);
+}
+
+/**
+ * @brief Send event to system event queue
+ */
+osStatus Orion_SendEvent(orion_event_type_t event)
+{
+    return osMessagePut(event_queue_handle, (uint32_t)event, 0);
+}
+
+/**
+ * @brief Get current GNSS data (thread-safe)
+ */
+static orion_gnss_position_t Orion_GetGNSSData(void)
+{
+    orion_gnss_position_t position = {0};
+
+    if (osMutexWait(gnss_data_mutex, 100) == osOK) {
+        position = g_gnss_position;
+        osMutexRelease(gnss_data_mutex);
+    }
+
+    return position;
+}
+
+/**
+ * @brief Set current GNSS data (thread-safe)
+ */
+static void Orion_SetGNSSData(const orion_gnss_position_t *position)
+{
+    if (osMutexWait(gnss_data_mutex, 100) == osOK) {
+        g_gnss_position = *position;
+        osMutexRelease(gnss_data_mutex);
+    }
+}
+
+
+/**
+ * @brief Get current camera data (thread-safe)
+ */
+static orion_camera_data_t Orion_GetCameraData(void)
+{
+    orion_camera_data_t data = {0};
+
+    if (osMutexWait(camera_data_mutex, 100) == osOK) {
+        data = g_camera_data;
+        osMutexRelease(camera_data_mutex);
+    }
+
+    return data;
+}
+
+/**
+ * @brief Set current camera data (thread-safe)
+ */
+static void Orion_SetCameraData(const orion_camera_data_t *data)
+{
+    if (osMutexWait(camera_data_mutex, 100) == osOK) {
+        g_camera_data = *data;
+        osMutexRelease(camera_data_mutex);
+    }
+}
+
+
 /* USER CODE END 0 */
 
 /**
@@ -118,7 +265,6 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -127,14 +273,12 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-
   /* USER CODE END Init */
 
   /* Configure the system clock */
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
-
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
@@ -149,16 +293,40 @@ int main(void)
   MX_TIM1_Init();
   MX_TIM8_Init();
   MX_TIM15_Init();
+  MX_LPUART1_UART_Init();
   /* USER CODE BEGIN 2 */
+  // System initialization
+  Orion_SystemInit();
 
+  Debug_Printf("\r\n=== ORION IoT Device v1.0 ===\r\n");
+  Debug_Printf("[BOOT] System initialization complete\r\n");
   /* USER CODE END 2 */
 
   /* USER CODE BEGIN RTOS_MUTEX */
-  /* add mutexes, ... */
+  // Create mutex for sensor data protection
+  osMutexDef(SensorDataMutex);
+  sensor_data_mutex = osMutexCreate(osMutex(SensorDataMutex));
+
+  // Create mutex for GNSS data protection
+  osMutexDef(GNSSDataMutex);
+  gnss_data_mutex = osMutexCreate(osMutex(GNSSDataMutex));
+
+  // Create mutex for camera data protection
+  osMutexDef(CameraDataMutex);
+  camera_data_mutex = osMutexCreate(osMutex(CameraDataMutex));
   /* USER CODE END RTOS_MUTEX */
 
   /* USER CODE BEGIN RTOS_SEMAPHORES */
-  /* add semaphores, ... */
+  // Create semaphores for interrupt signaling
+  osSemaphoreDef(SensorInterruptSem);
+  sensor_interrupt_sem = osSemaphoreCreate(osSemaphore(SensorInterruptSem), 1);
+
+  osSemaphoreDef(ModemRequestSem);
+  modem_request_sem = osSemaphoreCreate(osSemaphore(ModemRequestSem), 1);
+
+  // Create semaphore for camera requests  // <-- AGGIUNTA SEMAFORO CAMERA
+  osSemaphoreDef(CameraRequestSem);
+  camera_request_sem = osSemaphoreCreate(osSemaphore(CameraRequestSem), 1);
   /* USER CODE END RTOS_SEMAPHORES */
 
   /* USER CODE BEGIN RTOS_TIMERS */
@@ -166,16 +334,18 @@ int main(void)
   /* USER CODE END RTOS_TIMERS */
 
   /* USER CODE BEGIN RTOS_QUEUES */
-  /* add queues, ... */
+  // Create message queue for events
+  osMessageQDef(EventQueue, 10, uint32_t);
+  event_queue_handle = osMessageCreate(osMessageQ(EventQueue), NULL);
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
   /* definition and creation of defaultTask */
-  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 768);
+  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
   defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
-  /* add threads, ... */
+  Orion_CreateTasks();
   /* USER CODE END RTOS_THREADS */
 
   /* Start scheduler */
@@ -369,6 +539,148 @@ static void MX_I2C1_Init(void)
   /* USER CODE BEGIN I2C1_Init 2 */
 
   /* USER CODE END I2C1_Init 2 */
+
+}
+
+/**
+  * @brief LPUART1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_LPUART1_UART_Init(void)
+{
+
+  /* USER CODE BEGIN LPUART1_Init 0 */
+
+  /* USER CODE END LPUART1_Init 0 */
+
+  /* USER CODE BEGIN LPUART1_Init 1 */
+
+  /* USER CODE END LPUART1_Init 1 */
+  hlpuart1.Instance = LPUART1;
+  hlpuart1.Init.BaudRate = 115200;
+  hlpuart1.Init.WordLength = UART_WORDLENGTH_7B;
+  hlpuart1.Init.StopBits = UART_STOPBITS_1;
+  hlpuart1.Init.Parity = UART_PARITY_NONE;
+  hlpuart1.Init.Mode = UART_MODE_TX_RX;
+  hlpuart1.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  hlpuart1.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  hlpuart1.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+  if (HAL_UART_Init(&hlpuart1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN LPUART1_Init 2 */
+
+  /* USER CODE END LPUART1_Init 2 */
+
+}
+
+/**
+  * @brief UART5 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_UART5_Init(void)
+{
+
+  /* USER CODE BEGIN UART5_Init 0 */
+
+  /* USER CODE END UART5_Init 0 */
+
+  /* USER CODE BEGIN UART5_Init 1 */
+
+  /* USER CODE END UART5_Init 1 */
+  huart5.Instance = UART5;
+  huart5.Init.BaudRate = 115200;
+  huart5.Init.WordLength = UART_WORDLENGTH_8B;
+  huart5.Init.StopBits = UART_STOPBITS_1;
+  huart5.Init.Parity = UART_PARITY_NONE;
+  huart5.Init.Mode = UART_MODE_TX_RX;
+  huart5.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart5.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart5.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart5.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_SWAP_INIT;
+  huart5.AdvancedInit.Swap = UART_ADVFEATURE_SWAP_ENABLE;
+  if (HAL_UART_Init(&huart5) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN UART5_Init 2 */
+
+  /* USER CODE END UART5_Init 2 */
+
+}
+
+/**
+  * @brief USART1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART1_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART1_Init 0 */
+
+  /* USER CODE END USART1_Init 0 */
+
+  /* USER CODE BEGIN USART1_Init 1 */
+
+  /* USER CODE END USART1_Init 1 */
+  huart1.Instance = USART1;
+  huart1.Init.BaudRate = 9600;
+  huart1.Init.WordLength = UART_WORDLENGTH_8B;
+  huart1.Init.StopBits = UART_STOPBITS_1;
+  huart1.Init.Parity = UART_PARITY_NONE;
+  huart1.Init.Mode = UART_MODE_TX_RX;
+  huart1.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart1.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart1.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart1.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_SWAP_INIT;
+  huart1.AdvancedInit.Swap = UART_ADVFEATURE_SWAP_ENABLE;
+  if (HAL_UART_Init(&huart1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART1_Init 2 */
+
+  /* USER CODE END USART1_Init 2 */
+
+}
+
+/**
+  * @brief USART2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART2_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART2_Init 0 */
+
+  /* USER CODE END USART2_Init 0 */
+
+  /* USER CODE BEGIN USART2_Init 1 */
+
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 9600;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart2.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_SWAP_INIT;
+  huart2.AdvancedInit.Swap = UART_ADVFEATURE_SWAP_ENABLE;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
 
 }
 
@@ -664,113 +976,6 @@ static void MX_TIM15_Init(void)
 }
 
 /**
-  * @brief UART5 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_UART5_Init(void)
-{
-
-  /* USER CODE BEGIN UART5_Init 0 */
-
-  /* USER CODE END UART5_Init 0 */
-
-  /* USER CODE BEGIN UART5_Init 1 */
-
-  /* USER CODE END UART5_Init 1 */
-  huart5.Instance = UART5;
-  huart5.Init.BaudRate = 115200;
-  huart5.Init.WordLength = UART_WORDLENGTH_8B;
-  huart5.Init.StopBits = UART_STOPBITS_1;
-  huart5.Init.Parity = UART_PARITY_NONE;
-  huart5.Init.Mode = UART_MODE_TX_RX;
-  huart5.Init.HwFlowCtl = UART_HWCONTROL_NONE;
-  huart5.Init.OverSampling = UART_OVERSAMPLING_16;
-  huart5.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
-  huart5.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_SWAP_INIT;
-  huart5.AdvancedInit.Swap = UART_ADVFEATURE_SWAP_ENABLE;
-  if (HAL_UART_Init(&huart5) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN UART5_Init 2 */
-
-  /* USER CODE END UART5_Init 2 */
-
-}
-
-/**
-  * @brief USART1 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_USART1_UART_Init(void)
-{
-
-  /* USER CODE BEGIN USART1_Init 0 */
-
-  /* USER CODE END USART1_Init 0 */
-
-  /* USER CODE BEGIN USART1_Init 1 */
-
-  /* USER CODE END USART1_Init 1 */
-  huart1.Instance = USART1;
-  huart1.Init.BaudRate = 9600;
-  huart1.Init.WordLength = UART_WORDLENGTH_8B;
-  huart1.Init.StopBits = UART_STOPBITS_1;
-  huart1.Init.Parity = UART_PARITY_NONE;
-  huart1.Init.Mode = UART_MODE_TX_RX;
-  huart1.Init.HwFlowCtl = UART_HWCONTROL_NONE;
-  huart1.Init.OverSampling = UART_OVERSAMPLING_16;
-  huart1.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
-  huart1.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_SWAP_INIT;
-  huart1.AdvancedInit.Swap = UART_ADVFEATURE_SWAP_ENABLE;
-  if (HAL_UART_Init(&huart1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN USART1_Init 2 */
-
-  /* USER CODE END USART1_Init 2 */
-
-}
-
-/**
-  * @brief USART2 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_USART2_UART_Init(void)
-{
-
-  /* USER CODE BEGIN USART2_Init 0 */
-
-  /* USER CODE END USART2_Init 0 */
-
-  /* USER CODE BEGIN USART2_Init 1 */
-
-  /* USER CODE END USART2_Init 1 */
-  huart2.Instance = USART2;
-  huart2.Init.BaudRate = 115200;
-  huart2.Init.WordLength = UART_WORDLENGTH_8B;
-  huart2.Init.StopBits = UART_STOPBITS_1;
-  huart2.Init.Parity = UART_PARITY_NONE;
-  huart2.Init.Mode = UART_MODE_TX_RX;
-  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
-  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
-  huart2.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
-  huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
-  if (HAL_UART_Init(&huart2) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN USART2_Init 2 */
-
-  /* USER CODE END USART2_Init 2 */
-
-}
-
-/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -801,12 +1006,12 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(MDM_PWRKEY_GPIO_Port, MDM_PWRKEY_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : MDM_RI_Pin CAM_D0_Pin CAM_D1_Pin CAM_D2_Pin
-                           CAM_D3_Pin CAM_D4_Pin CAM_D5_Pin CAM_D6_Pin
-                           CAM_D7_Pin INIT_Pin MDM_RIC11_Pin */
-  GPIO_InitStruct.Pin = MDM_RI_Pin|CAM_D0_Pin|CAM_D1_Pin|CAM_D2_Pin
-                          |CAM_D3_Pin|CAM_D4_Pin|CAM_D5_Pin|CAM_D6_Pin
-                          |CAM_D7_Pin|INIT_Pin|MDM_RIC11_Pin;
+  /*Configure GPIO pins : MDM_RI_Pin CAM_D2_Pin CAM_D3_Pin CAM_D4_Pin
+                           CAM_D5_Pin CAM_D6_Pin CAM_D7_Pin INIT_Pin
+                           MDM_RIC11_Pin */
+  GPIO_InitStruct.Pin = MDM_RI_Pin|CAM_D2_Pin|CAM_D3_Pin|CAM_D4_Pin
+                          |CAM_D5_Pin|CAM_D6_Pin|CAM_D7_Pin|INIT_Pin
+                          |MDM_RIC11_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
@@ -869,12 +1074,531 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+
+/**
+ * @brief System initialization
+ */
+static void Orion_SystemInit(void)
 {
-    if (GPIO_Pin == GPIO_PIN_0) {
-        app_alarm_irq_handler();   // segnala il semaforo
+    // Configure low power settings
+    //Orion_ConfigureLowPower();
+
+    // Initialize sensors
+    HAL_GPIO_WritePin(VMEMS_EN_PORT, VMEMS_EN_PIN, GPIO_PIN_SET);
+    HAL_Delay(10); // Allow sensors to power up
+
+    if (Orion_Sensors_Init(&hi2c1) != HAL_OK) {
+        Debug_Printf("[ERROR] Sensor initialization failed\r\n");
+    } else {
+        Debug_Printf("[INIT] Sensors initialized\r\n");
+    }
+
+    // Initialize modem wrapper
+    if (Orion_Modem_Init(&huart5) != HAL_OK) {
+        Debug_Printf("[ERROR] Modem initialization failed\r\n");
+    } else {
+        Debug_Printf("[INIT] Modem initialized\r\n");
+    }
+
+    // Initialize GNSS
+	if (Orion_GNSS_Init(&huart2, &huart5) != ORION_GNSS_OK) {
+		Debug_Printf("[ERROR] GNSS initialization failed\r\n");
+		g_gnss_enabled = false;
+	} else {
+		Debug_Printf("[INIT] GNSS initialized\r\n");
+		g_gnss_enabled = true;
+	}
+
+	// Initialize Camera
+	    // Power on camera
+	    HAL_GPIO_WritePin(CAM_PON_GPIO_Port, CAM_PON_Pin, GPIO_PIN_SET);
+	    HAL_Delay(100); // Wait for camera to power up
+
+	    if (Orion_Camera_Init(&hlpuart1) != HAL_OK) {  // Usando LPUART1 per la camera
+	        Debug_Printf("[ERROR] Camera initialization failed\r\n");
+	        g_camera_enabled = false;
+	    } else {
+	        Debug_Printf("[INIT] Camera initialized\r\n");
+	        g_camera_enabled = true;
+
+	        // Perform self-test
+	        if (Orion_Camera_SelfTest() == HAL_OK) {
+	            Debug_Printf("[INIT] Camera self-test passed\r\n");
+	        } else {
+	            Debug_Printf("[WARNING] Camera self-test failed\r\n");
+	        }
+	    }
+
+    // Configure interrupts
+    Orion_ConfigureInterrupts();
+
+    // Set initial system configuration
+    g_system_config.mode = ORION_MODE_AUTO;
+    g_system_config.apn_configured = 0;
+    g_system_config.transmission_count_8h = 0;
+    g_system_config.last_transmission_time = 0;
+
+    Debug_Printf("[INIT] System configuration complete\r\n");
+}
+
+/**
+ * @brief Create application tasks
+ */
+static void Orion_CreateTasks(void)
+{
+    // CLI Task - High priority for user interaction
+    osThreadDef(CLITask, CLI_Task, osPriorityHigh, 0, 512);
+    cli_task_handle = osThreadCreate(osThread(CLITask), NULL);
+
+    // Sensor Task - Normal priority for periodic monitoring
+    osThreadDef(SensorTask, Sensor_Task, osPriorityNormal, 0, 384);
+    sensor_task_handle = osThreadCreate(osThread(SensorTask), NULL);
+
+    // Modem Task - Above normal priority for time-critical communication
+    osThreadDef(ModemTask, Modem_Task, osPriorityAboveNormal, 0, 512);
+    modem_task_handle = osThreadCreate(osThread(ModemTask), NULL);
+
+    // GNSS Task - Normal priority
+	if (g_gnss_enabled) {
+		osThreadDef(GNSSTask, GNSS_Task, osPriorityNormal, 0, 1024);
+		gnss_task_handle = osThreadCreate(osThread(GNSSTask), NULL);
+	}
+
+	// Camera Task - Normal priority
+	if (g_camera_enabled) {
+		osThreadDef(CameraTask, Camera_Task, osPriorityNormal, 0, 768);
+		camera_task_handle = osThreadCreate(osThread(CameraTask), NULL);
+	}
+
+    // Power Management Task - Low priority background task
+    osThreadDef(PowerTask, PowerMgr_Task, osPriorityLow, 0, 256);
+    power_task_handle = osThreadCreate(osThread(PowerTask), NULL);
+
+    Debug_Printf("[INIT] Tasks created successfully\r\n");
+}
+
+/**
+ * @brief Configure hardware interrupts
+ */
+static void Orion_ConfigureInterrupts(void)
+{
+    // Configure PA0 (INT_1_XL) as EXTI interrupt
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+
+    GPIO_InitStruct.Pin = INT_1_XL_PIN;
+    GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
+    GPIO_InitStruct.Pull = GPIO_NOPULL;
+    HAL_GPIO_Init(INT_1_XL_PORT, &GPIO_InitStruct);
+
+    // Enable EXTI interrupt
+    HAL_NVIC_SetPriority(EXTI0_IRQn, 5, 0);
+    HAL_NVIC_EnableIRQ(EXTI0_IRQn);
+
+    // Configure RTC wakeup timer for periodic events
+    HAL_RTCEx_SetWakeUpTimer_IT(&hrtc, ORION_TIMER_5MIN/1000, RTC_WAKEUPCLOCK_CK_SPRE_16BITS);
+
+    Debug_Printf("[INIT] Interrupts configured\r\n");
+}
+
+/**
+ * @brief Configure system for low power operation
+ */
+static void Orion_ConfigureLowPower(void)
+{
+    // Enable PWR clock
+    __HAL_RCC_PWR_CLK_ENABLE();
+
+    // Configure flash latency for low power
+    __HAL_FLASH_SET_LATENCY(FLASH_LATENCY_1);
+
+    // Enable low power mode for peripherals when idle
+    HAL_PWREx_EnableLowPowerRunMode();
+
+    // Configure STOP mode settings
+    HAL_PWR_EnableWakeUpPin(PWR_WAKEUP_PIN1); // PA0
+
+    Debug_Printf("[INIT] Low power configuration complete\r\n");
+}
+
+/**
+ * @brief CLI Task - Handles user interface and menu system
+ */
+static void CLI_Task(void const *argument)
+{
+    uint32_t cli_timeout = 0;
+    char input_buffer[64] = {0};
+    uint8_t menu_active = 1;
+
+    Debug_Printf("\r\n=== MENU PRINCIPALE ===\r\n");
+    Debug_Printf("1. Setup dispositivo\r\n");
+    Debug_Printf("2. Installazione (messa in opera)\r\n");
+    Debug_Printf("3. Avvio funzionamento\r\n");
+    Debug_Printf("Selezione automatica in 10 secondi...\r\n");
+
+    cli_timeout = osKernelSysTick() + ORION_CLI_TIMEOUT;
+
+    for (;;) {
+        // Check for user input
+        if (HAL_UART_Receive(&huart1, (uint8_t*)input_buffer, 1, 100) == HAL_OK) {
+            switch (input_buffer[0]) {
+                case '1':
+                    Debug_Printf("[CLI] Setup dispositivo selezionato\r\n");
+                    Orion_SetSystemState(ORION_STATE_SETUP);
+                    menu_active = 0;
+                    break;
+
+                case '2':
+                    Debug_Printf("[CLI] Installazione selezionata\r\n");
+                    Orion_SetSystemState(ORION_STATE_INSTALLATION);
+                    menu_active = 0;
+                    break;
+
+                case '3':
+                    Debug_Printf("[CLI] Avvio funzionamento selezionato\r\n");
+                    Orion_SetSystemState(ORION_STATE_OPERATIONAL);
+                    menu_active = 0;
+                    break;
+
+                default:
+                    Debug_Printf("[CLI] Selezione non valida\r\n");
+                    break;
+            }
+        }
+
+        // Check timeout
+        if (menu_active && (osKernelSysTick() >= cli_timeout)) {
+            Debug_Printf("[CLI] Timeout - Avvio automatico modalità operativa\r\n");
+            Orion_SetSystemState(ORION_STATE_OPERATIONAL);
+            menu_active = 0;
+        }
+
+        // Once menu is processed, suspend this task
+        if (!menu_active) {
+            Debug_Printf("[CLI] Menu task suspended\r\n");
+            osThreadSuspend(cli_task_handle);
+        }
+
+        osDelay(50);
     }
 }
+
+/**
+ * @brief Sensor Task - Monitors sensors and handles periodic readings
+ */
+static void Sensor_Task(void const *argument)
+{
+    orion_sensor_data_t sensor_data;
+    uint32_t last_check_time = 0;
+
+    for (;;) {
+        // Wait for timer or interrupt
+        osEvent evt = osMessageGet(event_queue_handle, 5000);
+
+        if (evt.status == osEventMessage) {
+            orion_event_type_t event = (orion_event_type_t)evt.value.v;
+
+            switch (event) {
+                case ORION_EVENT_TIMER_5MIN:
+                case ORION_EVENT_SENSOR_INTERRUPT:
+                    // Read sensors
+                    if (Orion_Sensors_Read(&sensor_data) == HAL_OK) {
+                        sensor_data.timestamp = HAL_GetTick();
+                        sensor_data.valid = 1;
+
+                        Orion_SetSensorData(&sensor_data);
+
+                        Debug_Printf("[SENSOR] T:%.1f°C, Tilt:%.1f°,%.1f°\r\n",
+                                   sensor_data.temperature,
+                                   sensor_data.tilt_x,
+                                   sensor_data.tilt_y);
+
+                        // Check alarm conditions
+                        if (sensor_data.temperature > ORION_TEMP_THRESHOLD ||
+                            fabsf(sensor_data.tilt_x) > ORION_TILT_HIGH_THRESH ||
+                            fabsf(sensor_data.tilt_y) > ORION_TILT_HIGH_THRESH) {
+
+                            Debug_Printf("[ALARM] Threshold exceeded - requesting transmission\r\n");
+
+                            // Request photo capture on alarm
+							if (g_camera_enabled) {
+								osSemaphoreRelease(camera_request_sem);
+							}
+
+                            osSemaphoreRelease(modem_request_sem);
+                        }
+                    }
+                    break;
+
+                default:
+                    break;
+            }
+        } else {
+            // Periodic check every 5 minutes if no events
+            uint32_t current_time = HAL_GetTick();
+            if (current_time - last_check_time >= ORION_TIMER_5MIN) {
+                Orion_SendEvent(ORION_EVENT_TIMER_5MIN);
+                last_check_time = current_time;
+            }
+        }
+
+        osDelay(100);
+    }
+}
+
+/**
+ * @brief Modem Task - Handles data transmission
+ */
+static void Modem_Task(void const *argument)
+{
+    for (;;) {
+        // Wait for transmission request
+        if (osSemaphoreWait(modem_request_sem, osWaitForever) == osOK) {
+
+            Debug_Printf("[MODEM] Transmission requested\r\n");
+
+            // Get current sensor data
+            orion_sensor_data_t data = Orion_GetSensorData();
+
+            // Get current GNSS position - DICHIARARE LA VARIABILE
+            orion_gnss_position_t position = Orion_GetGNSSData();
+
+            // Get current camera data  // <-- AGGIUNTA: RECUPERA DATI CAMERA
+			orion_camera_data_t camera_data = Orion_GetCameraData();
+
+            if (data.valid) {
+                // Power on modem
+                Orion_Modem_PowerOn();
+
+                // Send data (potentially extended with GPS data)
+                HAL_StatusTypeDef result = Orion_Modem_SendData(&data);
+
+                // INVIA FOTO SE DISPONIBILE
+				if (result == HAL_OK && camera_data.valid && camera_data.image_data != NULL) {
+					Debug_Printf("[MODEM] Sending photo data (%lu bytes)\r\n", camera_data.image_size);
+
+					// Nota: BISOGNA AGGIUNGERE LA FUNZIONE PER INVIARE I DATI TRAMITE MODEM
+					// QUALCOSA TIPO
+					// result = Orion_Modem_SendImage(&camera_data);
+				}
+
+                // Log GPS position with transmission
+                if (position.valid) {
+                    Debug_Printf("[MODEM] Position: %.6f, %.6f sent with data\r\n",
+                               position.latitude, position.longitude);
+                }
+
+                if (result == HAL_OK) {
+                    Debug_Printf("[MODEM] Data sent successfully\r\n");
+                    g_system_config.transmission_count_8h++;
+                    g_system_config.last_transmission_time = HAL_GetTick();
+                } else {
+                    Debug_Printf("[MODEM] Transmission failed\r\n");
+                }
+
+                // Power off modem
+                Orion_Modem_PowerOff();
+            }
+        }
+
+        osDelay(100);
+    }
+}
+
+/**
+ * @brief GNSS Task - Handles GPS positioning
+ */
+static void GNSS_Task(void const *argument)
+{
+    orion_gnss_position_t position;
+    uint32_t last_position_log = 0;
+    bool gnss_started = false;
+
+    Debug_Printf("[GNSS] Task started\r\n");
+
+    for (;;) {
+        orion_system_state_t state = Orion_GetSystemState();
+
+        // Start GNSS in operational mode only
+        if (state == ORION_STATE_OPERATIONAL && !gnss_started) {
+            if (Orion_GNSS_Start() == ORION_GNSS_OK) {
+                Debug_Printf("[GNSS] Positioning started\r\n");
+                gnss_started = true;
+            }
+        }
+
+        // Check for position updates
+        if (gnss_started && Orion_GNSS_GetPosition(&position) == ORION_GNSS_OK) {
+            if (position.valid && position.updated) {
+                // Store position data
+                Orion_SetGNSSData(&position);
+
+                // Log position periodically (every 5 minutes)
+                if ((HAL_GetTick() - last_position_log) > 300000) {
+                    Debug_Printf("[GNSS] Position: %.6f, %.6f (%.1fm, %d sats)\r\n",
+                               position.latitude, position.longitude,
+                               position.altitude, position.satellites_used);
+                    last_position_log = HAL_GetTick();
+                }
+
+                // Trigger modem transmission if significant movement detected
+                // (this could be enhanced with movement detection logic)
+                if (position.speed_kmh > 5.0f) { // Moving faster than 5 km/h
+                    Debug_Printf("[GNSS] Movement detected - requesting transmission\r\n");
+                    osSemaphoreRelease(modem_request_sem);
+                }
+            }
+        }
+
+        // Sleep for 10 seconds
+        osDelay(10000);
+    }
+}
+
+/**
+ * @brief Camera Task - Handles photo capture operations  // <-- AGGIUNTA TASK CAMERA
+ */
+static void Camera_Task(void const *argument)
+{
+    orion_camera_data_t camera_data;
+    uint32_t last_photo_time = 0;
+
+    Debug_Printf("[CAMERA] Task started\r\n");
+
+    for (;;) {
+        // Wait for camera capture request or timeout
+        osStatus sem_status = osSemaphoreWait(camera_request_sem, 30000); // 30 second timeout
+
+        if (sem_status == osOK ||
+            (HAL_GetTick() - last_photo_time) > 3600000) { // Force photo every hour
+
+            orion_system_state_t state = Orion_GetSystemState();
+
+            // Only capture in operational mode
+            if (state == ORION_STATE_OPERATIONAL && Orion_Camera_IsReady()) {
+
+                Debug_Printf("[CAMERA] Capturing photo...\r\n");
+
+                // Enable IR strobe if configured
+                orion_camera_config_t config;
+                if (Orion_Camera_GetConfig(&config) == HAL_OK && config.strobe_enabled) {
+                    HAL_GPIO_WritePin(IR_STROBE_OUT_GPIO_Port, IR_STROBE_OUT_Pin, GPIO_PIN_SET);
+                    HAL_Delay(10); // Brief strobe
+                }
+
+                // Capture photo
+                HAL_StatusTypeDef result = Orion_Camera_Snap(&camera_data);
+
+                // Disable strobe
+                HAL_GPIO_WritePin(IR_STROBE_OUT_GPIO_Port, IR_STROBE_OUT_Pin, GPIO_PIN_RESET);
+
+                if (result == HAL_OK) {
+                    // Store photo data
+                    Orion_SetCameraData(&camera_data);
+
+                    Debug_Printf("[CAMERA] Photo captured: %lu bytes\r\n", camera_data.image_size);
+
+                    // Request modem transmission to send photo
+                    osSemaphoreRelease(modem_request_sem);
+
+                    last_photo_time = HAL_GetTick();
+
+                } else {
+                    Debug_Printf("[CAMERA] Photo capture failed: %d\r\n", result);
+
+                    // Try camera reset on repeated failures
+                    static uint8_t failure_count = 0;
+                    if (++failure_count >= 3) {
+                        Debug_Printf("[CAMERA] Multiple failures - resetting camera\r\n");
+
+                        // Power cycle camera
+                        HAL_GPIO_WritePin(CAM_PON_GPIO_Port, CAM_PON_Pin, GPIO_PIN_RESET);
+                        HAL_Delay(100);
+                        HAL_GPIO_WritePin(CAM_PON_GPIO_Port, CAM_PON_Pin, GPIO_PIN_SET);
+                        HAL_Delay(100);
+
+                        // Reinitialize
+                        if (Orion_Camera_Init(&hlpuart1) == HAL_OK) {
+                            failure_count = 0;
+                            Debug_Printf("[CAMERA] Reset successful\r\n");
+                        }
+                    }
+                }
+            }
+        }
+
+        // Brief delay
+        osDelay(100);
+    }
+}
+
+/**
+ * @brief Power Management Task - Handles system power states
+ */
+static void PowerMgr_Task(void const *argument)
+{
+    for (;;) {
+        // Monitor system state and manage power accordingly
+        orion_system_state_t state = Orion_GetSystemState();
+
+        switch (state) {
+            case ORION_STATE_OPERATIONAL:
+                // In operational mode, allow system to enter low power
+                Orion_Power_EnterStopMode();
+                break;
+
+            case ORION_STATE_SETUP:
+            case ORION_STATE_INSTALLATION:
+                // Keep system active during setup/installation
+                osDelay(1000);
+                break;
+
+            default:
+                osDelay(1000);
+                break;
+        }
+    }
+}
+
+/**
+ * @brief EXTI interrupt handler for sensor interrupts
+ */
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+    if (GPIO_Pin == INT_1_XL_PIN) {
+        // Signal sensor interrupt
+        osSemaphoreRelease(sensor_interrupt_sem);
+        Orion_SendEvent(ORION_EVENT_SENSOR_INTERRUPT);
+    }
+}
+
+/**
+ * @brief RTC wakeup interrupt handler
+ */
+void HAL_RTCEx_WakeUpTimerEventCallback(RTC_HandleTypeDef *hrtc)
+{
+    // Send periodic timer event
+    Orion_SendEvent(ORION_EVENT_TIMER_5MIN);
+}
+
+
+/**
+ * @brief UART RX complete callback
+ */
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+    ORION_GNSS_UART_RX_CALLBACK(huart);
+    Orion_Camera_UartRxCallback(huart);
+}
+
+/**
+ * @brief UART error callback
+ */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+    ORION_GNSS_UART_ERROR_CALLBACK(huart);
+    Orion_Camera_UartErrorCallback(huart);
+}
+
 /* USER CODE END 4 */
 
 /* USER CODE BEGIN Header_StartDefaultTask */
@@ -887,65 +1611,10 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 void StartDefaultTask(void const * argument)
 {
   /* USER CODE BEGIN 5 */
-  /* Handle (facoltativi): se non li usi, puoi anche non salvarli */
-  osThreadId txTaskHandle     = NULL;
-  osThreadId sensorTaskHandle = NULL;
-  osThreadId alarmTaskHandle  = NULL;
-  osThreadId cliTaskHandle    = NULL;
-  //osThreadId setupTaskHandle  = NULL;
-  //osThreadId modeTaskHandle   = NULL;
-
-  PrintDebugPort("\r\n[BOOT] Orione Firmware START\r\n");
-
-  /* 1) Inizializzazioni NON bloccanti */
-  app_transmission_init();
-
-  HAL_GPIO_WritePin(GPIOA, VMEMS_EN_Pin, GPIO_PIN_SET);
-  app_sensor_init();
-  PrintDebugPort("[BOOT] Orione sensors init\r\n");
-
-  app_alarm_init();
-
-  /* 2) CLI: inizializza e CREA SUBITO il task, così stampa il menu al boot */
-  app_cli_init();
-  osThreadDef(CliTask,   CliTaskAdapter,   osPriorityBelowNormal, 0, 512);
-  cliTaskHandle = osThreadCreate(osThread(CliTask), NULL);
-  if (cliTaskHandle == NULL) {
-    PrintDebugPort("[ERR] CLI task create failed\r\n");
-  } else {
-    PrintDebugPort("[BOOT] CLI task started\r\n");
-  }
-
-  PrintDebugPort("[BOOT] zzz (continua avvio)\r\n");
-
-  /* 3) Avvia il timer periodico dei sensori (non blocca) */
-  app_sensor_start();
-
-  /* 4) Crea gli ALTRI task applicativi */
-  osThreadDef(TxTask,      TransmissionTaskAdapter, osPriorityAboveNormal, 0, 512);
-  txTaskHandle = osThreadCreate(osThread(TxTask), NULL);
-
-  osThreadDef(SensorTask,  SensorTaskAdapter,      osPriorityNormal,       0, 384);
-  sensorTaskHandle = osThreadCreate(osThread(SensorTask), NULL);
-
-  osThreadDef(AlarmTask,   AlarmTaskAdapter,       osPriorityHigh,         0, 384);
-  alarmTaskHandle = osThreadCreate(osThread(AlarmTask), NULL);
-
-  /* 5) (Opzionale) Iniz dei moduli che POTREBBERO bloccare: mettili SOLO dopo
-        che i task critici sono stati creati (così la CLI è già operativa).
-        Se queste funzioni attendono eventi (es. app_rtc_wait_event), spostare
-        quell’attesa dentro i rispettivi task per evitare blocchi qui. */
-  //PrintDebugPort("[BOOT] before app_setup_init\r\n");
-  //app_setup_init();
-  //PrintDebugPort("[BOOT] after  app_setup_init\r\n");
-
-  //PrintDebugPort("[BOOT] before app_mode_init\r\n");
-  //app_mode_init();
-  //PrintDebugPort("[BOOT] after  app_mode_init\r\n");
-
-  /* Loop del default task */
-  for (;;) {
-    osDelay(1000);
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
   }
   /* USER CODE END 5 */
 }
