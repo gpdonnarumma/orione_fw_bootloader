@@ -1,3 +1,4 @@
-../Core/Src/freertos.c:65:13:vApplicationStackOverflowHook	1
-../Core/Src/freertos.c:77:6:vApplicationGetIdleTaskMemory	1
-../Core/Src/freertos.c:90:6:vApplicationGetTimerTaskMemory	1
+../Core/Src/freertos.c:66:13:vApplicationStackOverflowHook	1
+../Core/Src/freertos.c:75:13:vApplicationMallocFailedHook	1
+../Core/Src/freertos.c:94:6:vApplicationGetIdleTaskMemory	1
+../Core/Src/freertos.c:107:6:vApplicationGetTimerTaskMemory	1

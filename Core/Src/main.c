@@ -1076,16 +1076,31 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 
 /**
- * @brief System initialization
+ * @brief Alternative delay function usando busy-wait loop
+ */
+static void Delay_Loop(uint32_t ms)
+{
+    // Approssimazione per STM32L4 a 80MHz: ~80000 cicli per ms
+    volatile uint32_t cycles = ms * 80000;
+
+    for(volatile uint32_t i = 0; i < cycles; i++) {
+        __NOP();
+    }
+}
+
+
+/**
+ * @brief System initialization - VERSIONE CON DEBUG
  */
 static void Orion_SystemInit(void)
 {
-    // Configure low power settings
-    //Orion_ConfigureLowPower();
+    Debug_Printf("[INIT] Starting system initialization...\r\n");
 
     // Initialize sensors
+    Debug_Printf("[INIT] Powering up sensors...\r\n");
     HAL_GPIO_WritePin(VMEMS_EN_PORT, VMEMS_EN_PIN, GPIO_PIN_SET);
-    HAL_Delay(10); // Allow sensors to power up
+
+    Delay_Loop(50);
 
     if (Orion_Sensors_Init(&hi2c1) != HAL_OK) {
         Debug_Printf("[ERROR] Sensor initialization failed\r\n");
@@ -1093,43 +1108,53 @@ static void Orion_SystemInit(void)
         Debug_Printf("[INIT] Sensors initialized\r\n");
     }
 
+    Delay_Loop(50);
+
+
     // Initialize modem wrapper
+    Debug_Printf("[INIT] Initializing modem...\r\n");
     if (Orion_Modem_Init(&huart5) != HAL_OK) {
         Debug_Printf("[ERROR] Modem initialization failed\r\n");
     } else {
         Debug_Printf("[INIT] Modem initialized\r\n");
     }
 
+    Delay_Loop(50);
+
     // Initialize GNSS
-	if (Orion_GNSS_Init(&huart2, &huart5) != ORION_GNSS_OK) {
-		Debug_Printf("[ERROR] GNSS initialization failed\r\n");
-		g_gnss_enabled = false;
-	} else {
-		Debug_Printf("[INIT] GNSS initialized\r\n");
-		g_gnss_enabled = true;
-	}
+    Debug_Printf("[INIT] Initializing GNSS...\r\n");
+    if (Orion_GNSS_Init(&huart2, &huart5) != ORION_GNSS_OK) {
+        Debug_Printf("[ERROR] GNSS initialization failed\r\n");
+        g_gnss_enabled = false;
+    } else {
+        Debug_Printf("[INIT] GNSS initialized\r\n");
+        g_gnss_enabled = true;
+    }
 
-	// Initialize Camera
-	    // Power on camera
-	    HAL_GPIO_WritePin(CAM_PON_GPIO_Port, CAM_PON_Pin, GPIO_PIN_SET);
-	    HAL_Delay(100); // Wait for camera to power up
+    // Initialize Camera - VERSIONE CON DEBUG
+    Debug_Printf("[INIT] Initializing camera...\r\n");
 
-	    if (Orion_Camera_Init(&hlpuart1) != HAL_OK) {  // Usando LPUART1 per la camera
-	        Debug_Printf("[ERROR] Camera initialization failed\r\n");
-	        g_camera_enabled = false;
-	    } else {
-	        Debug_Printf("[INIT] Camera initialized\r\n");
-	        g_camera_enabled = true;
+    // Power on camera
+    HAL_GPIO_WritePin(CAM_PON_GPIO_Port, CAM_PON_Pin, GPIO_PIN_SET);
+    Delay_Loop(50);
 
-	        // Perform self-test
-	        if (Orion_Camera_SelfTest() == HAL_OK) {
-	            Debug_Printf("[INIT] Camera self-test passed\r\n");
-	        } else {
-	            Debug_Printf("[WARNING] Camera self-test failed\r\n");
-	        }
-	    }
+    if (Orion_Camera_Init(&hlpuart1) != HAL_OK) {
+        Debug_Printf("[ERROR] Camera initialization failed\r\n");
+        g_camera_enabled = false;
+    } else {
+        Debug_Printf("[INIT] Camera initialized\r\n");
+        g_camera_enabled = true;
+
+        // Perform self-test
+        if (Orion_Camera_SelfTest() == HAL_OK) {
+            Debug_Printf("[INIT] Camera self-test passed\r\n");
+        } else {
+            Debug_Printf("[WARNING] Camera self-test failed\r\n");
+        }
+    }
 
     // Configure interrupts
+    Debug_Printf("[INIT] Configuring interrupts...\r\n");
     Orion_ConfigureInterrupts();
 
     // Set initial system configuration
@@ -1482,7 +1507,7 @@ static void Camera_Task(void const *argument)
                 orion_camera_config_t config;
                 if (Orion_Camera_GetConfig(&config) == HAL_OK && config.strobe_enabled) {
                     HAL_GPIO_WritePin(IR_STROBE_OUT_GPIO_Port, IR_STROBE_OUT_Pin, GPIO_PIN_SET);
-                    HAL_Delay(10); // Brief strobe
+                    Delay_Loop(10); // Brief strobe
                 }
 
                 // Capture photo
@@ -1512,9 +1537,9 @@ static void Camera_Task(void const *argument)
 
                         // Power cycle camera
                         HAL_GPIO_WritePin(CAM_PON_GPIO_Port, CAM_PON_Pin, GPIO_PIN_RESET);
-                        HAL_Delay(100);
+                        Delay_Loop(100);
                         HAL_GPIO_WritePin(CAM_PON_GPIO_Port, CAM_PON_Pin, GPIO_PIN_SET);
-                        HAL_Delay(100);
+                        Delay_Loop(100);
 
                         // Reinitialize
                         if (Orion_Camera_Init(&hlpuart1) == HAL_OK) {
@@ -1543,7 +1568,7 @@ static void PowerMgr_Task(void const *argument)
         switch (state) {
             case ORION_STATE_OPERATIONAL:
                 // In operational mode, allow system to enter low power
-                Orion_Power_EnterStopMode();
+                //Orion_Power_EnterStopMode();
                 break;
 
             case ORION_STATE_SETUP:
@@ -1617,6 +1642,28 @@ void StartDefaultTask(void const * argument)
     osDelay(1);
   }
   /* USER CODE END 5 */
+}
+
+/**
+  * @brief  Period elapsed callback in non blocking mode
+  * @note   This function is called  when TIM6 interrupt took place, inside
+  * HAL_TIM_IRQHandler(). It makes a direct call to HAL_IncTick() to increment
+  * a global variable "uwTick" used as application time base.
+  * @param  htim : TIM handle
+  * @retval None
+  */
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  /* USER CODE BEGIN Callback 0 */
+
+  /* USER CODE END Callback 0 */
+  if (htim->Instance == TIM6)
+  {
+    HAL_IncTick();
+  }
+  /* USER CODE BEGIN Callback 1 */
+
+  /* USER CODE END Callback 1 */
 }
 
 /**
