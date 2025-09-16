@@ -94,6 +94,10 @@ static bool g_gnss_enabled = false;
 static orion_camera_data_t g_camera_data = {0};
 static osMutexId camera_data_mutex = NULL;
 static bool g_camera_enabled = false;
+
+// VARIABILI PER TRACKING INIZIALIZZAZIONE MODEM/GNSS ***
+static bool g_modem_initialized = false;
+static bool g_gnss_initialized = false;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -628,7 +632,7 @@ static void MX_USART1_UART_Init(void)
 
   /* USER CODE END USART1_Init 1 */
   huart1.Instance = USART1;
-  huart1.Init.BaudRate = 9600;
+  huart1.Init.BaudRate = 115200;
   huart1.Init.WordLength = UART_WORDLENGTH_8B;
   huart1.Init.StopBits = UART_STOPBITS_1;
   huart1.Init.Parity = UART_PARITY_NONE;
@@ -664,7 +668,7 @@ static void MX_USART2_UART_Init(void)
 
   /* USER CODE END USART2_Init 1 */
   huart2.Instance = USART2;
-  huart2.Init.BaudRate = 9600;
+  huart2.Init.BaudRate = 115200;
   huart2.Init.WordLength = UART_WORDLENGTH_8B;
   huart2.Init.StopBits = UART_STOPBITS_1;
   huart2.Init.Parity = UART_PARITY_NONE;
@@ -672,8 +676,7 @@ static void MX_USART2_UART_Init(void)
   huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
   huart2.Init.OverSampling = UART_OVERSAMPLING_16;
   huart2.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
-  huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_SWAP_INIT;
-  huart2.AdvancedInit.Swap = UART_ADVFEATURE_SWAP_ENABLE;
+  huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
   if (HAL_UART_Init(&huart2) != HAL_OK)
   {
     Error_Handler();
@@ -1246,66 +1249,225 @@ static void Orion_ConfigureLowPower(void)
 }
 
 /**
- * @brief CLI Task - Handles user interface and menu system
+ * @brief CLI Task - Handles user interface and menu system with setup mode
+ */
+/**
+ * @brief CLI Task - Handles user interface and menu system with setup and AT console modes
  */
 static void CLI_Task(void const *argument)
 {
     uint32_t cli_timeout = 0;
     char input_buffer[64] = {0};
     uint8_t menu_active = 1;
+    uint8_t setup_mode = 0;
+    uint8_t at_console_mode = 0;
+    uint32_t last_sensor_read = 0;
+    char at_command_buffer[128] = {0};
+    uint8_t at_buffer_index = 0;
 
     Debug_Printf("\r\n=== MENU PRINCIPALE ===\r\n");
     Debug_Printf("1. Setup dispositivo\r\n");
-    Debug_Printf("2. Installazione (messa in opera)\r\n");
-    Debug_Printf("3. Avvio funzionamento\r\n");
+    Debug_Printf("2. Console comandi AT\r\n");
+    Debug_Printf("3. Installazione (messa in opera)\r\n");
+    Debug_Printf("4. Avvio funzionamento\r\n");
     Debug_Printf("Selezione automatica in 10 secondi...\r\n");
 
     cli_timeout = osKernelSysTick() + ORION_CLI_TIMEOUT;
 
     for (;;) {
-        // Check for user input
-        if (HAL_UART_Receive(&huart1, (uint8_t*)input_buffer, 1, 100) == HAL_OK) {
-            switch (input_buffer[0]) {
-                case '1':
-                    Debug_Printf("[CLI] Setup dispositivo selezionato\r\n");
-                    Orion_SetSystemState(ORION_STATE_SETUP);
-                    menu_active = 0;
-                    break;
+        orion_system_state_t current_state = Orion_GetSystemState();
 
-                case '2':
-                    Debug_Printf("[CLI] Installazione selezionata\r\n");
-                    Orion_SetSystemState(ORION_STATE_INSTALLATION);
-                    menu_active = 0;
-                    break;
+        // Handle main menu
+        if (menu_active) {
+            // Check for user input
+            if (HAL_UART_Receive(&huart1, (uint8_t*)input_buffer, 1, 100) == HAL_OK) {
+                switch (input_buffer[0]) {
+                    case '1':
+                        Debug_Printf("[CLI] Setup dispositivo selezionato\r\n");
+                        Debug_Printf("=== MODALITA' SETUP ===\r\n");
+                        Debug_Printf("Monitoraggio sensori attivo. Premere 'q' per uscire.\r\n\r\n");
+                        Orion_SetSystemState(ORION_STATE_SETUP);
+                        menu_active = 0;
+                        setup_mode = 1;
+                        last_sensor_read = 0; // Force immediate read
+                        break;
 
-                case '3':
-                    Debug_Printf("[CLI] Avvio funzionamento selezionato\r\n");
-                    Orion_SetSystemState(ORION_STATE_OPERATIONAL);
-                    menu_active = 0;
-                    break;
+                    case '2':
+                        Debug_Printf("[CLI] Console comandi AT selezionata\r\n");
+                        Debug_Printf("=== MODALITA' CONSOLE AT ===\r\n");
+                        Debug_Printf("Accensione modem...\r\n");
 
-                default:
-                    Debug_Printf("[CLI] Selezione non valida\r\n");
-                    break;
+                        // Power on modem
+                        Orion_Modem_PowerOn();
+                        osDelay(2000); // Wait for modem startup
+
+                        Debug_Printf("Bridge UART attivo. Digitare 'QUIT' per uscire.\r\n");
+                        Debug_Printf("Tutti i comandi vengono inviati direttamente al modem.\r\n\r\n");
+
+                        menu_active = 0;
+                        at_console_mode = 1;
+                        at_buffer_index = 0;
+                        memset(at_command_buffer, 0, sizeof(at_command_buffer));
+                        break;
+
+                    case '3':
+                        Debug_Printf("[CLI] Installazione selezionata\r\n");
+                        Orion_SetSystemState(ORION_STATE_INSTALLATION);
+                        menu_active = 0;
+                        break;
+
+                    case '4':
+                        Debug_Printf("[CLI] Avvio funzionamento selezionato\r\n");
+                        Orion_SetSystemState(ORION_STATE_OPERATIONAL);
+                        menu_active = 0;
+                        break;
+
+                    default:
+                        Debug_Printf("[CLI] Selezione non valida\r\n");
+                        break;
+                }
+            }
+
+            // Check timeout
+            if (osKernelSysTick() >= cli_timeout) {
+                Debug_Printf("[CLI] Timeout - Avvio automatico modalità operativa\r\n");
+                Orion_SetSystemState(ORION_STATE_OPERATIONAL);
+                menu_active = 0;
             }
         }
 
-        // Check timeout
-        if (menu_active && (osKernelSysTick() >= cli_timeout)) {
-            Debug_Printf("[CLI] Timeout - Avvio automatico modalità operativa\r\n");
-            Orion_SetSystemState(ORION_STATE_OPERATIONAL);
-            menu_active = 0;
+        // Handle setup mode - continuous sensor monitoring
+        else if (setup_mode && current_state == ORION_STATE_SETUP) {
+            // Check for quit command with longer timeout
+            if (HAL_UART_Receive(&huart1, (uint8_t*)input_buffer, 1, 100) == HAL_OK) {
+                if (input_buffer[0] == 'q' || input_buffer[0] == 'Q' ||
+                    input_buffer[0] == '\r' || input_buffer[0] == '\n') {
+
+                    // Check if 'q' was pressed (handle both 'q' alone and 'q' + enter)
+                    static uint8_t quit_requested = 0;
+                    if (input_buffer[0] == 'q' || input_buffer[0] == 'Q') {
+                        quit_requested = 1;
+                    }
+                    if (quit_requested && (input_buffer[0] == '\r' || input_buffer[0] == '\n' ||
+                                          input_buffer[0] == 'q' || input_buffer[0] == 'Q')) {
+                        Debug_Printf("\r\n[CLI] Uscita da modalità setup\r\n");
+                        setup_mode = 0;
+                        menu_active = 1;
+                        quit_requested = 0;
+                        cli_timeout = osKernelSysTick() + ORION_CLI_TIMEOUT;
+
+                        // Show menu again
+                        Debug_Printf("\r\n=== MENU PRINCIPALE ===\r\n");
+                        Debug_Printf("1. Setup dispositivo\r\n");
+                        Debug_Printf("2. Console comandi AT\r\n");
+                        Debug_Printf("3. Installazione (messa in opera)\r\n");
+                        Debug_Printf("4. Avvio funzionamento\r\n");
+                        Debug_Printf("Selezione automatica in 10 secondi...\r\n");
+                    }
+                }
+            }
+
+            // Update sensor readings every 2 seconds
+            if ((HAL_GetTick() - last_sensor_read) >= 2000) {
+                orion_sensor_data_t sensor_data;
+                orion_gnss_position_t gnss_data;
+
+                // Read sensors
+                if (Orion_Sensors_Read(&sensor_data) == HAL_OK) {
+                    // Get GNSS data if available
+                    gnss_data = Orion_GetGNSSData();
+
+                    // Display current values (without ANSI sequences)
+                    Debug_Printf("--- SENSOR STATUS ---\r\n");
+                    Debug_Printf("TiltX: %.2f degree\r\n", sensor_data.tilt_x);
+                    Debug_Printf("TiltY: %.2f degree\r\n", sensor_data.tilt_y);
+                    Debug_Printf("Temp: %.1f degC\r\n", sensor_data.temperature);
+
+                    // GNSS Status
+                    if (g_gnss_enabled) {
+                        if (gnss_data.valid && gnss_data.quality > 0) {
+                            Debug_Printf("GNSS_Status: FIXED (%d sats)\r\n", gnss_data.satellites_used);
+                            Debug_Printf("GNSS Position: %.6f, %.6f\r\n", gnss_data.latitude, gnss_data.longitude);
+                        } else {
+                            Debug_Printf("GNSS_Status: SEARCHING...\r\n");
+                            Debug_Printf("GNSS Position: N/A\r\n");
+                        }
+                    } else {
+                        Debug_Printf("GNSS_Status: DISABLED\r\n");
+                        Debug_Printf("GNSS Position: N/A\r\n");
+                    }
+
+                    Debug_Printf("Premere 'q' + ENTER per uscire\r\n");
+                    Debug_Printf("--------------------\r\n\r\n");
+
+                } else {
+                    Debug_Printf("Errore lettura sensori\r\n");
+                }
+
+                last_sensor_read = HAL_GetTick();
+            }
         }
 
-        // Once menu is processed, suspend this task
-        if (!menu_active) {
+        // Handle AT Console mode - UART bridge
+        else if (at_console_mode) {
+
+            // Read from console (UART1) and forward to modem (UART5)
+            if (HAL_UART_Receive(&huart1, (uint8_t*)input_buffer, 1, 10) == HAL_OK) {
+
+                // Add character to command buffer for QUIT detection
+                if (at_buffer_index < sizeof(at_command_buffer) - 1) {
+                    at_command_buffer[at_buffer_index++] = input_buffer[0];
+                    at_command_buffer[at_buffer_index] = '\0';
+                }
+
+                // Check for QUIT command
+                if (strstr(at_command_buffer, "QUIT") != NULL) {
+                    Debug_Printf("\r\n[CLI] QUIT ricevuto - Uscita da modalità AT\r\n");
+                    Debug_Printf("Spegnimento modem...\r\n");
+
+                    // Power off modem
+                    Orion_Modem_PowerOff();
+                    osDelay(1000);
+
+                    at_console_mode = 0;
+                    menu_active = 1;
+                    cli_timeout = osKernelSysTick() + ORION_CLI_TIMEOUT;
+
+                    // Show menu again
+                    Debug_Printf("\r\n=== MENU PRINCIPALE ===\r\n");
+                    Debug_Printf("1. Setup dispositivo\r\n");
+                    Debug_Printf("2. Console comandi AT\r\n");
+                    Debug_Printf("3. Installazione (messa in opera)\r\n");
+                    Debug_Printf("4. Avvio funzionamento\r\n");
+                    Debug_Printf("Selezione automatica in 10 secondi...\r\n");
+                } else {
+                    // Forward character to modem
+                    HAL_UART_Transmit(&huart5, (uint8_t*)input_buffer, 1, 100);
+
+                    // Reset buffer on newline/carriage return
+                    if (input_buffer[0] == '\r' || input_buffer[0] == '\n') {
+                        at_buffer_index = 0;
+                        memset(at_command_buffer, 0, sizeof(at_command_buffer));
+                    }
+                }
+            }
+
+            // Read from modem (UART5) and forward to console (UART1)
+            if (HAL_UART_Receive(&huart5, (uint8_t*)input_buffer, 1, 10) == HAL_OK) {
+                HAL_UART_Transmit(&huart1, (uint8_t*)input_buffer, 1, 100);
+            }
+        }
+
+        // For other states, suspend the task
+        else if (!menu_active && !setup_mode && !at_console_mode) {
             Debug_Printf("[CLI] Menu task suspended\r\n");
             osThreadSuspend(cli_task_handle);
         }
 
-        osDelay(50);
+        osDelay(10); // Reduced delay for better AT console responsiveness
     }
 }
+
 
 /**
  * @brief Sensor Task - Monitors sensors and handles periodic readings
@@ -1607,11 +1769,15 @@ void HAL_RTCEx_WakeUpTimerEventCallback(RTC_HandleTypeDef *hrtc)
 
 
 /**
- * @brief UART RX complete callback
+ * @brief UART RX complete callback - Versione per interrupt normale
  */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-    ORION_GNSS_UART_RX_CALLBACK(huart);
+    if (huart == &huart2) {  // USART2 per GNSS NMEA data
+        Orion_GNSS_UartRxCallback(huart);
+    }
+
+    // Camera callback (LPUART1)
     Orion_Camera_UartRxCallback(huart);
 }
 
@@ -1620,7 +1786,11 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
  */
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
-    ORION_GNSS_UART_ERROR_CALLBACK(huart);
+    if (huart == &huart2) {  // USART2 per GNSS
+        Orion_GNSS_UartErrorCallback(huart);
+    }
+
+    // Camera error callback
     Orion_Camera_UartErrorCallback(huart);
 }
 
