@@ -138,6 +138,13 @@ static void Orion_SetGNSSData(const orion_gnss_position_t *position);
 // Camera helper functions
 static orion_camera_data_t Orion_GetCameraData(void);
 static void Orion_SetCameraData(const orion_camera_data_t *data);
+
+//Helper functions
+static HAL_StatusTypeDef Orion_InitModem(void);
+static HAL_StatusTypeDef Orion_DeinitModem(void);
+static orion_gnss_status_t Orion_InitGNSS(void);
+static orion_gnss_status_t Orion_DeinitGNSS(void);
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -256,6 +263,101 @@ static void Orion_SetCameraData(const orion_camera_data_t *data)
         g_camera_data = *data;
         osMutexRelease(camera_data_mutex);
     }
+}
+
+/**
+ * @brief Initialize modem on-demand
+ */
+static HAL_StatusTypeDef Orion_InitModem(void)
+{
+    if (g_modem_initialized) {
+        Debug_Printf("[MODEM] Already initialized\r\n");
+        return HAL_OK;
+    }
+
+    Debug_Printf("[MODEM] Initializing...\r\n");
+
+    if (Orion_Modem_Init(&huart5) != HAL_OK) {
+        Debug_Printf("[ERROR] Modem initialization failed\r\n");
+        return HAL_ERROR;
+    }
+
+    g_modem_initialized = true;
+    Debug_Printf("[MODEM] Initialized successfully\r\n");
+
+    return HAL_OK;
+}
+
+/**
+ * @brief Deinitialize modem
+ */
+static HAL_StatusTypeDef Orion_DeinitModem(void)
+{
+    if (!g_modem_initialized) {
+        Debug_Printf("[MODEM] Already deinitialized\r\n");
+        return HAL_OK;
+    }
+
+    Debug_Printf("[MODEM] Deinitializing...\r\n");
+
+    if (Orion_Modem_DeInit() != HAL_OK) {
+        Debug_Printf("[ERROR] Modem deinitialization failed\r\n");
+        return HAL_ERROR;
+    }
+
+    g_modem_initialized = false;
+    Debug_Printf("[MODEM] Deinitialized successfully\r\n");
+
+    return HAL_OK;
+}
+
+/**
+ * @brief Initialize GNSS on-demand
+ */
+static orion_gnss_status_t Orion_InitGNSS(void)
+{
+    if (g_gnss_initialized) {
+        Debug_Printf("[GNSS] Already initialized\r\n");
+        return ORION_GNSS_OK;
+    }
+
+    Debug_Printf("[GNSS] Initializing...\r\n");
+
+    if (Orion_GNSS_Init(&huart2, &huart5) != ORION_GNSS_OK) {
+        Debug_Printf("[ERROR] GNSS initialization failed\r\n");
+        g_gnss_enabled = false;
+        return ORION_GNSS_ERROR;
+    }
+
+    g_gnss_initialized = true;
+    g_gnss_enabled = true;
+    Debug_Printf("[GNSS] Initialized successfully\r\n");
+
+    return ORION_GNSS_OK;
+}
+
+/**
+ * @brief Deinitialize GNSS
+ */
+static orion_gnss_status_t Orion_DeinitGNSS(void)
+{
+    if (!g_gnss_initialized) {
+        Debug_Printf("[GNSS] Already deinitialized\r\n");
+        return ORION_GNSS_OK;
+    }
+
+    Debug_Printf("[GNSS] Deinitializing...\r\n");
+
+    if (Orion_GNSS_DeInit() != ORION_GNSS_OK) {
+        Debug_Printf("[ERROR] GNSS deinitialization failed\r\n");
+        return ORION_GNSS_ERROR;
+    }
+
+    g_gnss_initialized = false;
+    g_gnss_enabled = false;
+    Debug_Printf("[GNSS] Deinitialized successfully\r\n");
+
+    return ORION_GNSS_OK;
 }
 
 
@@ -1093,13 +1195,13 @@ static void Delay_Loop(uint32_t ms)
 
 
 /**
- * @brief System initialization - VERSIONE CON DEBUG
+ * @brief System initialization
  */
 static void Orion_SystemInit(void)
 {
     Debug_Printf("[INIT] Starting system initialization...\r\n");
 
-    // Initialize sensors
+    // Initialize sensors (sempre necessari)
     Debug_Printf("[INIT] Powering up sensors...\r\n");
     HAL_GPIO_WritePin(VMEMS_EN_PORT, VMEMS_EN_PIN, GPIO_PIN_SET);
 
@@ -1113,26 +1215,14 @@ static void Orion_SystemInit(void)
 
     Delay_Loop(50);
 
+    // *** RIMOSSE LE INIZIALIZZAZIONI AUTOMATICHE DI MODEM E GNSS ***
+    // Ora modem e GNSS vengono inizializzati solo quando necessario
+    Debug_Printf("[INIT] Modem and GNSS initialization deferred\r\n");
 
-    // Initialize modem wrapper
-    Debug_Printf("[INIT] Initializing modem...\r\n");
-    if (Orion_Modem_Init(&huart5) != HAL_OK) {
-        Debug_Printf("[ERROR] Modem initialization failed\r\n");
-    } else {
-        Debug_Printf("[INIT] Modem initialized\r\n");
-    }
-
-    Delay_Loop(50);
-
-    // Initialize GNSS
-    Debug_Printf("[INIT] Initializing GNSS...\r\n");
-    if (Orion_GNSS_Init(&huart2, &huart5) != ORION_GNSS_OK) {
-        Debug_Printf("[ERROR] GNSS initialization failed\r\n");
-        g_gnss_enabled = false;
-    } else {
-        Debug_Printf("[INIT] GNSS initialized\r\n");
-        g_gnss_enabled = true;
-    }
+    // Reset dei flag di inizializzazione
+    g_modem_initialized = false;
+    g_gnss_initialized = false;
+    g_gnss_enabled = false;  // Sarà impostato true quando GNSS viene inizializzato
 
     // Initialize Camera - VERSIONE CON DEBUG
     Debug_Printf("[INIT] Initializing camera...\r\n");
@@ -1183,20 +1273,21 @@ static void Orion_CreateTasks(void)
     sensor_task_handle = osThreadCreate(osThread(SensorTask), NULL);
 
     // Modem Task - Above normal priority for time-critical communication
+    // *** SEMPRE CREATO MA CONTROLLERÀ g_modem_initialized ***
     osThreadDef(ModemTask, Modem_Task, osPriorityAboveNormal, 0, 512);
     modem_task_handle = osThreadCreate(osThread(ModemTask), NULL);
 
     // GNSS Task - Normal priority
-	if (g_gnss_enabled) {
-		osThreadDef(GNSSTask, GNSS_Task, osPriorityNormal, 0, 1024);
-		gnss_task_handle = osThreadCreate(osThread(GNSSTask), NULL);
-	}
+    // *** SEMPRE CREATO MA CONTROLLERÀ g_gnss_initialized ***
+    osThreadDef(GNSSTask, GNSS_Task, osPriorityNormal, 0, 1024);
+    gnss_task_handle = osThreadCreate(osThread(GNSSTask), NULL);
 
-	// Camera Task - Normal priority
-	if (g_camera_enabled) {
-		osThreadDef(CameraTask, Camera_Task, osPriorityNormal, 0, 768);
-		camera_task_handle = osThreadCreate(osThread(CameraTask), NULL);
-	}
+    // Camera Task - Normal priority
+    // *** CREAZIONE CONDIZIONALE BASATA SU INIZIALIZZAZIONE CAMERA ***
+    if (g_camera_enabled) {
+        osThreadDef(CameraTask, Camera_Task, osPriorityNormal, 0, 768);
+        camera_task_handle = osThreadCreate(osThread(CameraTask), NULL);
+    }
 
     // Power Management Task - Low priority background task
     osThreadDef(PowerTask, PowerMgr_Task, osPriorityLow, 0, 256);
@@ -1249,10 +1340,8 @@ static void Orion_ConfigureLowPower(void)
 }
 
 /**
- * @brief CLI Task - Handles user interface and menu system with setup mode
- */
-/**
  * @brief CLI Task - Handles user interface and menu system with setup and AT console modes
+ * VERSIONE CON INIT/DEINIT ON-DEMAND
  */
 static void CLI_Task(void const *argument)
 {
@@ -1284,6 +1373,12 @@ static void CLI_Task(void const *argument)
                 switch (input_buffer[0]) {
                     case '1':
                         Debug_Printf("[CLI] Setup dispositivo selezionato\r\n");
+
+                        // *** INIT MODEM E GNSS PER SETUP MODE ***
+                        Debug_Printf("[CLI] Inizializzazione modem e GNSS per setup...\r\n");
+                        Orion_InitModem();
+                        Orion_InitGNSS();
+
                         Debug_Printf("=== MODALITA' SETUP ===\r\n");
                         Debug_Printf("Monitoraggio sensori attivo. Premere 'q' per uscire.\r\n\r\n");
                         Orion_SetSystemState(ORION_STATE_SETUP);
@@ -1294,6 +1389,14 @@ static void CLI_Task(void const *argument)
 
                     case '2':
                         Debug_Printf("[CLI] Console comandi AT selezionata\r\n");
+
+                        // *** INIT SOLO MODEM PER AT CONSOLE ***
+                        Debug_Printf("[CLI] Inizializzazione modem per console AT...\r\n");
+                        if (Orion_InitModem() != HAL_OK) {
+                            Debug_Printf("[ERROR] Impossibile inizializzare modem per console AT\r\n");
+                            break;
+                        }
+
                         Debug_Printf("=== MODALITA' CONSOLE AT ===\r\n");
                         Debug_Printf("Accensione modem...\r\n");
 
@@ -1312,12 +1415,24 @@ static void CLI_Task(void const *argument)
 
                     case '3':
                         Debug_Printf("[CLI] Installazione selezionata\r\n");
+
+                        // *** INIT MODEM E GNSS PER INSTALLAZIONE ***
+                        Debug_Printf("[CLI] Inizializzazione modem e GNSS per installazione...\r\n");
+                        Orion_InitModem();
+                        Orion_InitGNSS();
+
                         Orion_SetSystemState(ORION_STATE_INSTALLATION);
                         menu_active = 0;
                         break;
 
                     case '4':
                         Debug_Printf("[CLI] Avvio funzionamento selezionato\r\n");
+
+                        // *** INIT MODEM E GNSS PER FUNZIONAMENTO NORMALE ***
+                        Debug_Printf("[CLI] Inizializzazione modem e GNSS per funzionamento...\r\n");
+                        Orion_InitModem();
+                        Orion_InitGNSS();
+
                         Orion_SetSystemState(ORION_STATE_OPERATIONAL);
                         menu_active = 0;
                         break;
@@ -1331,6 +1446,12 @@ static void CLI_Task(void const *argument)
             // Check timeout
             if (osKernelSysTick() >= cli_timeout) {
                 Debug_Printf("[CLI] Timeout - Avvio automatico modalità operativa\r\n");
+
+                // *** INIT AUTOMATICO PER TIMEOUT ***
+                Debug_Printf("[CLI] Inizializzazione automatica modem e GNSS...\r\n");
+                Orion_InitModem();
+                Orion_InitGNSS();
+
                 Orion_SetSystemState(ORION_STATE_OPERATIONAL);
                 menu_active = 0;
             }
@@ -1350,7 +1471,14 @@ static void CLI_Task(void const *argument)
                     }
                     if (quit_requested && (input_buffer[0] == '\r' || input_buffer[0] == '\n' ||
                                           input_buffer[0] == 'q' || input_buffer[0] == 'Q')) {
+
                         Debug_Printf("\r\n[CLI] Uscita da modalità setup\r\n");
+
+                        // *** DEINIT MODEM E GNSS ALL'USCITA DA SETUP ***
+                        Debug_Printf("[CLI] Spegnimento modem e GNSS...\r\n");
+                        Orion_DeinitModem();
+                        Orion_DeinitGNSS();
+
                         setup_mode = 0;
                         menu_active = 1;
                         quit_requested = 0;
@@ -1428,6 +1556,10 @@ static void CLI_Task(void const *argument)
                     // Power off modem
                     Orion_Modem_PowerOff();
                     osDelay(1000);
+
+                    // *** DEINIT MODEM ALL'USCITA DA AT CONSOLE ***
+                    Debug_Printf("[CLI] Deinitializzazione modem...\r\n");
+                    Orion_DeinitModem();
 
                     at_console_mode = 0;
                     menu_active = 1;
@@ -1535,6 +1667,10 @@ static void Sensor_Task(void const *argument)
 /**
  * @brief Modem Task - Handles data transmission
  */
+/**
+ * @brief Modem Task - Handles data transmission
+ * VERSIONE CON VERIFICA INIZIALIZZAZIONE
+ */
 static void Modem_Task(void const *argument)
 {
     for (;;) {
@@ -1543,14 +1679,21 @@ static void Modem_Task(void const *argument)
 
             Debug_Printf("[MODEM] Transmission requested\r\n");
 
+            // *** VERIFICA INIZIALIZZAZIONE MODEM ***
+            if (!g_modem_initialized) {
+                Debug_Printf("[MODEM] ERROR: Modem not initialized, skipping transmission\r\n");
+                osDelay(100);
+                continue;
+            }
+
             // Get current sensor data
             orion_sensor_data_t data = Orion_GetSensorData();
 
-            // Get current GNSS position - DICHIARARE LA VARIABILE
+            // Get current GNSS position
             orion_gnss_position_t position = Orion_GetGNSSData();
 
-            // Get current camera data  // <-- AGGIUNTA: RECUPERA DATI CAMERA
-			orion_camera_data_t camera_data = Orion_GetCameraData();
+            // Get current camera data
+            orion_camera_data_t camera_data = Orion_GetCameraData();
 
             if (data.valid) {
                 // Power on modem
@@ -1560,13 +1703,13 @@ static void Modem_Task(void const *argument)
                 HAL_StatusTypeDef result = Orion_Modem_SendData(&data);
 
                 // INVIA FOTO SE DISPONIBILE
-				if (result == HAL_OK && camera_data.valid && camera_data.image_data != NULL) {
-					Debug_Printf("[MODEM] Sending photo data (%lu bytes)\r\n", camera_data.image_size);
+                if (result == HAL_OK && camera_data.valid && camera_data.image_data != NULL) {
+                    Debug_Printf("[MODEM] Sending photo data (%lu bytes)\r\n", camera_data.image_size);
 
-					// Nota: BISOGNA AGGIUNGERE LA FUNZIONE PER INVIARE I DATI TRAMITE MODEM
-					// QUALCOSA TIPO
-					// result = Orion_Modem_SendImage(&camera_data);
-				}
+                    // Nota: BISOGNA AGGIUNGERE LA FUNZIONE PER INVIARE I DATI TRAMITE MODEM
+                    // QUALCOSA TIPO
+                    // result = Orion_Modem_SendImage(&camera_data);
+                }
 
                 // Log GPS position with transmission
                 if (position.valid) {
@@ -1584,6 +1727,16 @@ static void Modem_Task(void const *argument)
 
                 // Power off modem
                 Orion_Modem_PowerOff();
+
+                // *** GESTIONE DEINIT PER MODALITA' INSTALLAZIONE ***
+                orion_system_state_t current_state = Orion_GetSystemState();
+                if (current_state == ORION_STATE_INSTALLATION) {
+                    Debug_Printf("[MODEM] Installazione completata - deinitializzazione modem e GNSS\r\n");
+                    osDelay(1000); // Breve pausa per completare operazioni
+
+                    Orion_DeinitModem();
+                    Orion_DeinitGNSS();
+                }
             }
         }
 
@@ -1593,6 +1746,10 @@ static void Modem_Task(void const *argument)
 
 /**
  * @brief GNSS Task - Handles GPS positioning
+ */
+/**
+ * @brief GNSS Task - Handles GPS positioning
+ * VERSIONE CON VERIFICA INIZIALIZZAZIONE
  */
 static void GNSS_Task(void const *argument)
 {
@@ -1605,16 +1762,53 @@ static void GNSS_Task(void const *argument)
     for (;;) {
         orion_system_state_t state = Orion_GetSystemState();
 
+        // *** VERIFICA INIZIALIZZAZIONE GNSS ***
+        if (!g_gnss_initialized) {
+            // GNSS non inizializzato, salta tutte le operazioni
+            osDelay(1000); // Sleep più lungo quando non inizializzato
+            gnss_started = false; // Reset flag
+            continue;
+        }
+
         // Start GNSS in operational mode only
         if (state == ORION_STATE_OPERATIONAL && !gnss_started) {
             if (Orion_GNSS_Start() == ORION_GNSS_OK) {
                 Debug_Printf("[GNSS] Positioning started\r\n");
                 gnss_started = true;
+            } else {
+                Debug_Printf("[GNSS] Failed to start positioning\r\n");
+                osDelay(5000); // Wait before retry
+                continue;
             }
         }
 
+        // *** GESTIONE START/STOP PER ALTRE MODALITA' ***
+        if ((state == ORION_STATE_SETUP || state == ORION_STATE_INSTALLATION) && !gnss_started) {
+            // Avvia GNSS anche in modalità setup e installazione
+            if (Orion_GNSS_Start() == ORION_GNSS_OK) {
+                Debug_Printf("[GNSS] Positioning started for %s mode\r\n",
+                           (state == ORION_STATE_SETUP) ? "SETUP" : "INSTALLATION");
+                gnss_started = true;
+            } else {
+                Debug_Printf("[GNSS] Failed to start positioning\r\n");
+                osDelay(5000);
+                continue;
+            }
+        }
+
+        // Stop GNSS if not in supported modes
+        if (gnss_started &&
+            (state != ORION_STATE_OPERATIONAL &&
+             state != ORION_STATE_SETUP &&
+             state != ORION_STATE_INSTALLATION)) {
+
+            Debug_Printf("[GNSS] Stopping positioning (unsupported state: %d)\r\n", state);
+            Orion_GNSS_Stop();
+            gnss_started = false;
+        }
+
         // Check for position updates
-        if (gnss_started && Orion_GNSS_GetPosition(&position) == ORION_GNSS_OK) {
+        if (gnss_started && g_gnss_initialized && Orion_GNSS_GetPosition(&position) == ORION_GNSS_OK) {
             if (position.valid && position.updated) {
                 // Store position data
                 Orion_SetGNSSData(&position);
@@ -1628,12 +1822,22 @@ static void GNSS_Task(void const *argument)
                 }
 
                 // Trigger modem transmission if significant movement detected
-                // (this could be enhanced with movement detection logic)
-                if (position.speed_kmh > 5.0f) { // Moving faster than 5 km/h
+                if (position.speed_kmh > 5.0f && g_modem_initialized) {
                     Debug_Printf("[GNSS] Movement detected - requesting transmission\r\n");
                     osSemaphoreRelease(modem_request_sem);
                 }
             }
+        }
+
+        // *** GESTIONE RESET DATI QUANDO GNSS VIENE DEINITIALIZZATO ***
+        if (!g_gnss_initialized && gnss_started) {
+            // GNSS è stato deinitializzato, reset dello stato locale
+            Debug_Printf("[GNSS] GNSS deinitialized, resetting local state\r\n");
+            gnss_started = false;
+
+            // Clear position data
+            orion_gnss_position_t empty_pos = {0};
+            Orion_SetGNSSData(&empty_pos);
         }
 
         // Sleep for 10 seconds
