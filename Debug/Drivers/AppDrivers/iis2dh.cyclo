@@ -1,9 +1,0 @@
-../Drivers/AppDrivers/iis2dh.c:9:6:IIS2DH_SetI2C	1
-../Drivers/AppDrivers/iis2dh.c:15:34:IIS2DH_SelectBus	1
-../Drivers/AppDrivers/iis2dh.c:23:26:IIS2DH_WriteReg	1
-../Drivers/AppDrivers/iis2dh.c:28:26:IIS2DH_ReadRegs	1
-../Drivers/AppDrivers/iis2dh.c:35:26:IIS2DH_WriteRegBus	2
-../Drivers/AppDrivers/iis2dh.c:42:26:IIS2DH_ReadRegsBus	2
-../Drivers/AppDrivers/iis2dh.c:57:19:IIS2DH_Init	4
-../Drivers/AppDrivers/iis2dh.c:78:19:IIS2DH_ReadXYZ	6
-../Drivers/AppDrivers/iis2dh.c:97:19:IIS2DH_ReadTilt	5

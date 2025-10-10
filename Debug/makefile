@@ -14,9 +14,10 @@ RM := rm -rf
 -include Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS/subdir.mk
 -include Middlewares/Third_Party/FreeRTOS/Source/subdir.mk
 -include Drivers/STM32L4xx_HAL_Driver/Src/subdir.mk
--include Drivers/AppDrivers/subdir.mk
+-include Drivers/Orione/Src/subdir.mk
 -include Core/Startup/subdir.mk
 -include Core/Src/subdir.mk
+-include App/Src/subdir.mk
 -include objects.mk
 
 ifneq ($(MAKECMDGOALS),clean)
@@ -66,7 +67,7 @@ main-build: ORIONEGP-V02.elf secondary-outputs
 
 # Tool invocations
 ORIONEGP-V02.elf ORIONEGP-V02.map: $(OBJS) $(USER_OBJS) C:\Users\gianp\STM32CubeIDE\workspace_1.18.1\ORIONEGP-V02\STM32L476RGTX_FLASH.ld makefile objects.list $(OPTIONAL_TOOL_DEPS)
-	arm-none-eabi-gcc -o "ORIONEGP-V02.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m4 -T"C:\Users\gianp\STM32CubeIDE\workspace_1.18.1\ORIONEGP-V02\STM32L476RGTX_FLASH.ld" --specs=nosys.specs -Wl,-Map="ORIONEGP-V02.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -u _printf_float -Wl,--start-group -lc -lm -Wl,--end-group
+	arm-none-eabi-gcc -o "ORIONEGP-V02.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m4 -T"C:\Users\gianp\STM32CubeIDE\workspace_1.18.1\ORIONEGP-V02\STM32L476RGTX_FLASH.ld" --specs=nosys.specs -Wl,-Map="ORIONEGP-V02.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -u _printf_float -u _scanf_float -Wl,--start-group -lc -lm -Wl,--end-group
 	@echo 'Finished building target: $@'
 	@echo ' '
 

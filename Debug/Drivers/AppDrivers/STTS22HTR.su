@@ -1,4 +1,0 @@
-../Drivers/AppDrivers/STTS22HTR.c:18:19:STTS22HTR_Init	48	static
-../Drivers/AppDrivers/STTS22HTR.c:45:19:STTS22HTR_SetHighThreshold	48	static
-../Drivers/AppDrivers/STTS22HTR.c:72:19:STTS22HTR_ReadTemperature	40	static
-../Drivers/AppDrivers/STTS22HTR.c:127:19:STTS22HTR_ClearAlert	32	static
