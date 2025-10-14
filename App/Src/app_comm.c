@@ -1,340 +1,413 @@
 /**
   ******************************************************************************
   * @file           app_comm.c
-  * @brief          Modulo di comunicazione applicativo (HTTP/HTTPS)
+  * @brief          Implementazione comunicazioni HTTP per ORIONE GPS Tracker
   * @author         ORIONE Team
+  * @version        3.0
+  * @date           2024
   ******************************************************************************
   */
 
+/* -------------------------------------------------------------------------- */
+/* Includes                                                                   */
+/* -------------------------------------------------------------------------- */
+
 #include "app_comm.h"
-#include "orione_modem.h"
-#include "main.h"
+#include "app_config.h"
+#include "orione_hal.h"
 #include <stdio.h>
 #include <string.h>
-#include <stdlib.h>
-#include <stdbool.h>
 
 /* -------------------------------------------------------------------------- */
-/* Variabili private                                                          */
+/* Private defines                                                            */
 /* -------------------------------------------------------------------------- */
 
-static ServerConfig_t server_config;
-static modem_handle_t g_modem;
+
 
 /* -------------------------------------------------------------------------- */
-/* Funzioni private                                                           */
+/* Private function prototypes                                                */
 /* -------------------------------------------------------------------------- */
 
-static HttpResult_t comm_send_http_request(const char *url,
-                                           const char *data,
-                                           HttpResponse_t *response);
+static const char* alarm_to_string(alarm_type_t alarm);
 
 /* -------------------------------------------------------------------------- */
-/* Funzioni pubbliche                                                         */
+/* Private variables                                                          */
 /* -------------------------------------------------------------------------- */
 
-app_status_t COMM_Init(const ServerConfig_t *config)
+/* Cache device ID per evitare letture ripetute */
+static char cached_device_id[32] = {0};
+static bool device_id_cached = false;
+
+/* -------------------------------------------------------------------------- */
+/* Public functions                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * @brief Inizializza il modulo comunicazioni
+ */
+app_status_t COMM_Init(modem_handle_t *handle)
 {
-    DEBUG_Info("COMM_Init");
-
-    if (config != NULL)
-    {
-        memcpy(&server_config, config, sizeof(ServerConfig_t));
-    }
-    else
-    {
-        memset(&server_config, 0, sizeof(ServerConfig_t));
-        snprintf(server_config.host, sizeof(server_config.host), "example.com");
-        server_config.port = 80;
-        server_config.use_https = false;
-        snprintf(server_config.sensor_path, sizeof(server_config.sensor_path), "/api/sensor");
-        snprintf(server_config.image_path, sizeof(server_config.image_path), "/api/image");
-    }
-
-    modem_error_t err = modem_init(&g_modem);
-    if (err != MODEM_OK)
-    {
-        DEBUG_Error("COMM_Init: modem_init failed");
+    if (!handle) {
         return APP_INVALID_PARAM;
     }
 
-    err = modem_power_on(&g_modem);
-    if (err != MODEM_OK)
-    {
-        DEBUG_Error("COMM_Init: modem_power_on failed");
-        return APP_INVALID_PARAM;
+    /* Verifica che il modem sia almeno registrato alla rete */
+    if (Modem_GetState(handle) < MODEM_STATE_REGISTERED) {
+        DEBUG_Error("COMM: Modem not registered to network");
+        return APP_NOT_READY;
     }
 
-    modem_apn_config_t apn = {
-        .apn = "ibox.tim.it",
-        .username = "",
-        .password = "",
-        .auth_type = 0
-    };
-    modem_set_apn(&g_modem, &apn);
-
-    err = modem_connect(&g_modem, 60000);
-    if (err != MODEM_OK)
-    {
-        DEBUG_Error("COMM_Init: modem_connect failed");
-        return APP_INVALID_PARAM;
+    /* Pre-carica device ID */
+    if (!device_id_cached) {
+        if (Modem_GetIMEI(handle, cached_device_id) == MODEM_OK) {
+            device_id_cached = true;
+            DEBUG_Info("COMM: Device ID: %s", cached_device_id);
+        }
     }
 
-    DEBUG_Info("COMM_Init: modem ready");
+    DEBUG_Info("COMM: Module initialized");
     return APP_OK;
 }
 
-app_status_t COMM_SetServer(const char *host, uint16_t port, bool use_https)
+/**
+ * @brief Invia dati completi al server (sensori + GPS + allarme)
+ */
+app_status_t COMM_SendData(modem_handle_t *handle,
+                           const sensor_data_t *sensors,
+                           const gps_position_t *gps,
+                           alarm_type_t alarm)
 {
-    if (!host)
+    if (!handle || !sensors) {
         return APP_INVALID_PARAM;
+    }
 
-    strncpy(server_config.host, host, sizeof(server_config.host) - 1);
-    server_config.port = port;
-    server_config.use_https = use_https;
+    char json_buffer[JSON_BUFFER_SIZE];
+    char url[URL_BUFFER_SIZE];
 
+    /* Ottieni device ID (usa cache se disponibile) */
+    if (!device_id_cached) {
+        if (Modem_GetIMEI(handle, cached_device_id) != MODEM_OK) {
+            DEBUG_Error("COMM: Failed to get device ID");
+            return APP_ERROR;
+        }
+        device_id_cached = true;
+    }
+
+    /* Prepara valori GPS (default se NULL) */
+    double latitude = 0.0;
+    double longitude = 0.0;
+    bool gps_fix = false;
+
+    if (gps && gps->valid) {
+        latitude = gps->latitude;
+        longitude = gps->longitude;
+        gps_fix = true;
+    }
+
+    /* Costruisci JSON secondo formato richiesto dalla business logic:
+     * {
+     *   "id": "device_id",
+     *   "tiltx": valore_tiltx,
+     *   "tilty": valore_tilty,
+     *   "temperatura": valore_temperatura,
+     *   "lat": valore_latitudine,
+     *   "lng": valore_longitudine,
+     *   "gps_fix": valore_gps_fix,
+     *   "flag": "eventuale_allarme"
+     * }
+     */
+    int len = snprintf(json_buffer, sizeof(json_buffer),
+                       "{"
+                       "\"id\":\"%s\","
+                       "\"tiltx\":%.2f,"
+                       "\"tilty\":%.2f,"
+                       "\"temperatura\":%.1f,"
+                       "\"lat\":%.6f,"
+                       "\"lng\":%.6f,"
+                       "\"gps_fix\":%s,"
+                       "\"flag\":\"%s\""
+                       "}",
+                       cached_device_id,
+                       sensors->accel.tilt_x_deg,    /* Usa i campi corretti! */
+                       sensors->accel.tilt_y_deg,    /* Usa i campi corretti! */
+                       sensors->temp.temperature_c,   /* Usa i campi corretti! */
+                       latitude,
+                       longitude,
+                       gps_fix ? "true" : "false",
+                       alarm_to_string(alarm));
+
+    if (len <= 0 || len >= sizeof(json_buffer)) {
+        DEBUG_Error("COMM: JSON buffer overflow");
+        return APP_NO_MEMORY;
+    }
+
+    /* Costruisci URL - NOTA: SERVER_PORT=443 è HTTPS ma Modem_HTTPPost potrebbe non supportarlo */
+    snprintf(url, sizeof(url), "http%s://%s:%u%s",
+             (SERVER_PORT == 443) ? "s" : "",
+             SERVER_URL,
+             SERVER_PORT,
+             ENDPOINT_DATA);
+
+    DEBUG_Info("COMM: Sending data to %s", url);
+    DEBUG_Debug("COMM: JSON: %s", json_buffer);
+
+    /* Invia tramite HTTP POST */
+    uint16_t response_code = 0;
+    modem_error_t err = Modem_HTTPPost(handle, url, json_buffer, &response_code);
+
+    if (err != MODEM_OK) {
+        DEBUG_Error("COMM: HTTP POST failed: %d", err);
+        return APP_ERROR;
+    }
+
+    if (response_code != 200 && response_code != 201) {
+        DEBUG_Warning("COMM: Server returned code: %u", response_code);
+        return APP_ERROR;
+    }
+
+    DEBUG_Info("COMM: Data sent successfully");
     return APP_OK;
 }
 
-HttpResult_t COMM_SendSensorData(const SensorData_t *data, HttpResponse_t *response)
-{
-    if (!data)
-        return HTTP_RESULT_INVALID_DATA;
-
-    char json_buffer[512];
-    uint16_t json_len = COMM_CreateSensorJson(data, json_buffer, sizeof(json_buffer));
-    if (json_len == 0)
-    {
-        DEBUG_Error("COMM_SendSensorData: JSON build failed");
-        return HTTP_RESULT_INVALID_DATA;
-    }
-
-    char full_url[256];
-    snprintf(full_url, sizeof(full_url), "%s://%s:%u%s",
-             server_config.use_https ? "https" : "http",
-             server_config.host, server_config.port, server_config.sensor_path);
-
-    /* === AGGIORNATO: usa API modem ufficiale === */
-    modem_error_t err = modem_http_post(&g_modem,
-                                        full_url,
-                                        json_buffer,
-                                        json_len,
-                                        response->body,
-                                        sizeof(response->body));
-    if (err == MODEM_OK)
-    {
-        response->status_code = 200; /* modem_http_post controlla "+HTTPACTION: 1,200" */
-        response->body_len = strlen(response->body);
-        return HTTP_RESULT_OK;
-    }
-
-    DEBUG_Error("COMM_SendSensorData: HTTP POST failed (%d)", err);
-    return HTTP_RESULT_SERVER_ERROR;
-}
-
-app_status_t COMM_SendImage(const char *device_id,
+/**
+ * @brief Invia immagine al server
+ */
+app_status_t COMM_SendImage(modem_handle_t *handle,
                             const uint8_t *image_data,
-                            uint32_t image_size,
-                            HttpResponse_t *response)
+                            uint32_t image_size)
 {
-    if (!device_id || !image_data || image_size == 0)
+    if (!handle || !image_data || image_size == 0) {
         return APP_INVALID_PARAM;
+    }
 
-    char full_url[256];
-    snprintf(full_url, sizeof(full_url), "%s://%s:%u%s",
-             server_config.use_https ? "https" : "http",
-             server_config.host, server_config.port, server_config.image_path);
+    /* Verifica dimensione immagine */
+    if (image_size > 150000) {
+        DEBUG_Error("COMM: Image too large: %lu bytes", (unsigned long)image_size);
+        return APP_INVALID_PARAM;
+    }
 
-    /* === AGGIORNATO: usa API modem ufficiale === */
-    modem_error_t err = modem_http_post(&g_modem,
-                                        full_url,
-                                        (const char *)image_data,
-                                        (uint16_t)image_size,
-                                        response->body,
-                                        sizeof(response->body));
-    if (err == MODEM_OK)
-    {
-        response->status_code = 200;
-        response->body_len = strlen(response->body);
+    char url[URL_BUFFER_SIZE];
+
+    /* Usa device ID cached */
+    if (!device_id_cached) {
+        if (Modem_GetIMEI(handle, cached_device_id) != MODEM_OK) {
+            DEBUG_Error("COMM: Failed to get device ID");
+            return APP_ERROR;
+        }
+        device_id_cached = true;
+    }
+
+    /* Costruisci URL con parametro ID */
+    snprintf(url, sizeof(url), "http%s://%s:%u%s?id=%s",
+             (SERVER_PORT == 443) ? "s" : "",
+             SERVER_URL,
+             SERVER_PORT,
+             ENDPOINT_IMAGE,
+             cached_device_id);
+
+    DEBUG_Info("COMM: Sending image to %s (%lu bytes)", url, (unsigned long)image_size);
+
+    /* NOTA: Il driver modem attuale (Modem_HTTPPost) accetta solo stringhe JSON.
+     * Per inviare dati binari (immagine JPEG) servirebbero:
+     * 1. Estensione del driver per supportare POST binario
+     * 2. O codifica Base64 dell'immagine in JSON
+     *
+     * Per ora segnaliamo la limitazione
+     */
+
+    DEBUG_Warning("COMM: Binary image upload not supported by current modem driver");
+    DEBUG_Warning("COMM: Modem_HTTPPost only supports JSON strings");
+
+    /* Restituiamo errore non supportato */
+    return APP_ERROR;
+}
+
+/**
+ * @brief Invia tracciato GPS (modalità VIAGGIO)
+ */
+app_status_t COMM_SendGpsTrack(modem_handle_t *handle,
+                               const gps_buffer_t *buffer)
+{
+    if (!handle || !buffer || buffer->count == 0) {
+        return APP_INVALID_PARAM;
+    }
+
+    /* Buffer più grande per tracciato GPS */
+    static char json_buffer[GPS_JSON_BUFFER_SIZE];
+    char url[URL_BUFFER_SIZE];
+
+    /* Usa device ID cached */
+    if (!device_id_cached) {
+        if (Modem_GetIMEI(handle, cached_device_id) != MODEM_OK) {
+            DEBUG_Error("COMM: Failed to get device ID");
+            return APP_ERROR;
+        }
+        device_id_cached = true;
+    }
+
+    /* Costruisci JSON con array di posizioni:
+     * {
+     *   "id": "device_id",
+     *   "positions": [
+     *     {"lat": lat, "lng": lng, "time": timestamp, "fix": fix},
+     *     ...
+     *   ]
+     * }
+     */
+    int offset = snprintf(json_buffer, sizeof(json_buffer),
+                         "{\"id\":\"%s\",\"positions\":[", cached_device_id);
+
+    if (offset <= 0 || offset >= sizeof(json_buffer)) {
+        return APP_NO_MEMORY;
+    }
+
+    /* Aggiungi ogni posizione (max 12 come da business logic) */
+    uint8_t max_positions = (buffer->count > GPS_BUFFER_SIZE) ? GPS_BUFFER_SIZE : buffer->count;
+
+    for (uint8_t i = 0; i < max_positions; i++) {
+        if (i > 0) {
+            json_buffer[offset++] = ',';
+            if (offset >= sizeof(json_buffer)) {
+                return APP_NO_MEMORY;
+            }
+        }
+
+        int pos_len = snprintf(json_buffer + offset, sizeof(json_buffer) - offset,
+                              "{\"lat\":%.6f,\"lng\":%.6f,\"time\":%lu,\"fix\":%s}",
+                              buffer->positions[i].latitude,
+                              buffer->positions[i].longitude,
+                              (unsigned long)buffer->positions[i].timestamp,
+                              buffer->positions[i].valid ? "true" : "false");
+
+        if (pos_len <= 0 || offset + pos_len >= sizeof(json_buffer)) {
+            DEBUG_Error("COMM: GPS JSON buffer overflow at position %u", i);
+            return APP_NO_MEMORY;
+        }
+
+        offset += pos_len;
+    }
+
+    /* Chiudi array e oggetto JSON */
+    int end_len = snprintf(json_buffer + offset, sizeof(json_buffer) - offset, "]}");
+    if (end_len <= 0 || offset + end_len >= sizeof(json_buffer)) {
+        return APP_NO_MEMORY;
+    }
+
+    /* Costruisci URL - usa /api/track per tracciato GPS */
+    snprintf(url, sizeof(url), "http%s://%s:%u/api/track",
+             (SERVER_PORT == 443) ? "s" : "",
+             SERVER_URL,
+             SERVER_PORT);
+
+    DEBUG_Info("COMM: Sending GPS track to %s (%u positions)", url, max_positions);
+    DEBUG_Debug("COMM: JSON length: %d bytes", offset + end_len);
+
+    /* Invia tramite HTTP POST */
+    uint16_t response_code = 0;
+    modem_error_t err = Modem_HTTPPost(handle, url, json_buffer, &response_code);
+
+    if (err != MODEM_OK) {
+        DEBUG_Error("COMM: GPS track POST failed: %d", err);
+        return APP_ERROR;
+    }
+
+    if (response_code != 200 && response_code != 201) {
+        DEBUG_Warning("COMM: Server returned code: %u", response_code);
+        return APP_ERROR;
+    }
+
+    DEBUG_Info("COMM: GPS track sent successfully");
+    return APP_OK;
+}
+
+/**
+ * @brief Test connessione al server
+ */
+app_status_t COMM_TestConnection(modem_handle_t *handle)
+{
+    if (!handle) {
+        return APP_INVALID_PARAM;
+    }
+
+    /* Verifica stato modem */
+    if (Modem_GetState(handle) < MODEM_STATE_CONNECTED) {
+        DEBUG_Error("COMM: Modem not connected");
+        return APP_NOT_READY;
+    }
+
+    /* JSON di test minimo */
+    char test_json[] = "{\"test\":\"connection\"}";
+    char url[URL_BUFFER_SIZE];
+
+    snprintf(url, sizeof(url), "http%s://%s:%u/api/test",
+             (SERVER_PORT == 443) ? "s" : "",
+             SERVER_URL,
+             SERVER_PORT);
+
+    DEBUG_Info("COMM: Testing connection to %s", url);
+
+    uint16_t response_code = 0;
+    modem_error_t err = Modem_HTTPPost(handle, url, test_json, &response_code);
+
+    if (err == MODEM_OK && response_code > 0) {
+        DEBUG_Info("COMM: Connection test OK (response: %u)", response_code);
         return APP_OK;
     }
 
-    DEBUG_Error("COMM_SendImage: HTTP POST failed (%d)", err);
-    return APP_INVALID_PARAM;
+    DEBUG_Error("COMM: Connection test failed");
+    return APP_ERROR;
 }
 
-HttpResult_t COMM_SendGpsTrack(const char *device_id,
-                               const GpsTrackBuffer_t *buffer,
-                               HttpResponse_t *response)
+/**
+ * @brief Ottiene ID dispositivo (IMEI)
+ */
+app_status_t COMM_GetDeviceID(modem_handle_t *handle, char *device_id)
 {
-    if (!device_id || !buffer)
-        return HTTP_RESULT_INVALID_DATA;
-
-    char json_buffer[512];
-    uint16_t json_len = COMM_CreateGpsTrackJson(device_id, buffer, json_buffer, sizeof(json_buffer));
-    if (json_len == 0)
-    {
-        DEBUG_Error("COMM_SendGpsTrack: JSON build failed");
-        return HTTP_RESULT_INVALID_DATA;
+    if (!handle || !device_id) {
+        return APP_INVALID_PARAM;
     }
 
-    char full_url[256];
-    snprintf(full_url, sizeof(full_url), "%s://%s:%u%s",
-             server_config.use_https ? "https" : "http",
-             server_config.host, server_config.port, "/api/gps");
-
-    /* === AGGIORNATO: usa API modem ufficiale === */
-    modem_error_t err = modem_http_post(&g_modem,
-                                        full_url,
-                                        json_buffer,
-                                        json_len,
-                                        response->body,
-                                        sizeof(response->body));
-    if (err == MODEM_OK)
-    {
-        response->status_code = 200;
-        response->body_len = strlen(response->body);
-        return HTTP_RESULT_OK;
+    /* Se abbiamo la cache, usa quella */
+    if (device_id_cached) {
+        strcpy(device_id, cached_device_id);
+        return APP_OK;
     }
 
-    DEBUG_Error("COMM_SendGpsTrack: HTTP POST failed (%d)", err);
-    return HTTP_RESULT_SERVER_ERROR;
-}
-
-uint16_t COMM_CreateSensorJson(const comm_sensor_data_t *data,
-                               char *json_buffer,
-                               uint16_t buffer_size)
-{
-    if (!data || !json_buffer || buffer_size < 100)
-        return 0;
-
-    int len = snprintf(json_buffer, buffer_size,
-                       "{\"id\":\"%s\",\"tiltx\":%.2f,\"tilty\":%.2f,"
-                       "\"temperatura\":%.2f,\"lat\":%.6f,\"lng\":%.6f,"
-                       "\"gps_fix\":true,\"flag\":\"%s\"}",
-                       data->device_id,
-                       data->tilt_x,
-                       data->tilt_y,
-                       data->temperature_c,
-                       data->latitude,
-                       data->longitude,
-                       COMM_GetAlarmFlagString(data->flag));
-
-    if (len <= 0 || len >= buffer_size)
-        return 0;
-
-    return (uint16_t)len;
-}
-
-uint16_t COMM_CreateGpsTrackJson(const char *device_id,
-                                 const GpsTrackBuffer_t *buffer,
-                                 char *json_buffer,
-                                 uint16_t buffer_size)
-{
-    if (!device_id || !buffer || !json_buffer)
-        return 0;
-
-    int len = snprintf(json_buffer, buffer_size,
-                       "{\"id\":\"%s\",\"track\":[", device_id);
-
-    for (uint16_t i = 0; i < buffer->count; i++)
-    {
-        const GpsPosition_t *pos = &buffer->positions[i];
-        len += snprintf(json_buffer + len, buffer_size - len,
-                        "{\"lat\":%.6f,\"lng\":%.6f,\"time\":%lu}%s",
-                        pos->latitude, pos->longitude, pos->timestamp,
-                        (i < buffer->count - 1) ? "," : "");
+    /* Altrimenti leggi dal modem */
+    modem_error_t err = Modem_GetIMEI(handle, device_id);
+    if (err != MODEM_OK) {
+        DEBUG_Error("COMM: Failed to get IMEI: %d", err);
+        return APP_ERROR;
     }
 
-    len += snprintf(json_buffer + len, buffer_size - len, "]}");
+    /* Aggiorna cache */
+    strcpy(cached_device_id, device_id);
+    device_id_cached = true;
 
-    if (len <= 0 || len >= buffer_size)
-        return 0;
-
-    return (uint16_t)len;
-}
-
-bool COMM_TestConnection(uint32_t timeout_ms)
-{
-    char response[256];
-    modem_error_t err = modem_http_get(&g_modem,
-                                       "http://example.com",
-                                       response,
-                                       sizeof(response));
-    return (err == MODEM_OK);
-}
-
-void COMM_GetServerConfig(ServerConfig_t *config)
-{
-    if (config)
-        memcpy(config, &server_config, sizeof(ServerConfig_t));
-}
-
-const char *COMM_GetAlarmFlagString(AlarmFlag_t flag)
-{
-    switch (flag)
-    {
-    case ALARM_FLAG_NONE:
-        return "NONE";
-    case ALARM_FLAG_TILT_ON:
-        return "ALLARME_TILT_ON";
-    case ALARM_FLAG_TILT_OFF:
-        return "ALLARME_TILT_OFF";
-    case ALARM_FLAG_TEMP_ON:
-        return "ALLARME_TEMP_ON";
-    case ALARM_FLAG_TEMP_OFF:
-        return "ALLARME_TEMP_OFF";
-    default:
-        return "UNKNOWN";
-    }
-}
-
-const char *COMM_GetResultString(HttpResult_t result)
-{
-    switch (result)
-    {
-    case HTTP_RESULT_OK:
-        return "OK";
-    case HTTP_RESULT_TIMEOUT:
-        return "TIMEOUT";
-    case HTTP_RESULT_SERVER_ERROR:
-        return "SERVER_ERROR";
-    case HTTP_RESULT_CONNECT_ERROR:
-        return "CONNECT_ERROR";
-    case HTTP_RESULT_SEND_ERROR:
-        return "SEND_ERROR";
-    case HTTP_RESULT_RECV_ERROR:
-        return "RECV_ERROR";
-    case HTTP_RESULT_MODEM_ERROR:
-        return "MODEM_ERROR";
-    case HTTP_RESULT_INVALID_DATA:
-        return "INVALID_DATA";
-    default:
-        return "UNKNOWN";
-    }
+    return APP_OK;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Funzione interna (eventualmente usata da codice legacy)                    */
+/* Private functions                                                          */
 /* -------------------------------------------------------------------------- */
 
-static HttpResult_t comm_send_http_request(const char *url,
-                                           const char *data,
-                                           HttpResponse_t *response)
+/**
+ * @brief Converte tipo allarme in stringa per JSON
+ */
+static const char* alarm_to_string(alarm_type_t alarm)
 {
-    /* Funzione mantenuta per compatibilità,
-       ma ora reindirizza a modem_http_post() */
-    modem_error_t err = modem_http_post(&g_modem,
-                                        url,
-                                        data,
-                                        strlen(data),
-                                        response->body,
-                                        sizeof(response->body));
-    if (err == MODEM_OK)
-    {
-        response->status_code = 200;
-        response->body_len = strlen(response->body);
-        return HTTP_RESULT_OK;
+    switch (alarm) {
+        case ALARM_NONE:
+            return "NONE";
+        case ALARM_INCLINAZIONE_ON:
+            return "ALLARME_INCLINAZIONE_ON";
+        case ALARM_INCLINAZIONE_OFF:
+            return "ALLARME_INCLINAZIONE_OFF";
+        case ALARM_TEMPERATURA_ON:
+            return "ALLARME_TEMPERATURA_ON";
+        case ALARM_TEMPERATURA_OFF:
+            return "ALLARME_TEMPERATURA_OFF";
+        default:
+            return "UNKNOWN";
     }
-    return HTTP_RESULT_SERVER_ERROR;
 }

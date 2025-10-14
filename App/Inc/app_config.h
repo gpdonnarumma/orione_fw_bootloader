@@ -12,7 +12,7 @@
 /*                         INFORMAZIONI SISTEMA                        */
 /* ==================================================================== */
 
-#define FIRMWARE_VERSION        "1.0.0"
+#define FIRMWARE_VERSION        "1.3.0"
 #define DEVICE_MODEL           "ORIONEGP-V02"
 
 /* ==================================================================== */
@@ -119,10 +119,13 @@
 /* ==================================================================== */
 
 #define CLI_BUFFER_SIZE       256
-#define MODEM_BUFFER_SIZE     2048
+#define MODEM_BUFFER_SIZE     1028
 #define GNSS_BUFFER_SIZE      512
-#define JPEG_BUFFER_SIZE      65536        // 64KB per immagini
-#define JSON_BUFFER_SIZE      1024
+#define JPEG_BUFFER_SIZE      12535        // 32KB per immagini
+/* Dimensioni buffer */
+#define JSON_BUFFER_SIZE        512
+#define GPS_JSON_BUFFER_SIZE    1024
+#define URL_BUFFER_SIZE         256
 
 #define COMM_HTTP_RESPONSE_SIZE 256
 #define COMM_HOST_MAX_LEN 256
@@ -185,11 +188,43 @@
 #define HOURS_TO_MS(h)        ((h) * 60UL * 60UL * 1000UL)
 #define SECONDS_TO_MS(s)      ((s) * 1000UL)
 
-/* Debug print */
+
+
+/* ==================================================================== */
+
+/*                        MACRO DEBUG LOGGING                          */
+
+/* ==================================================================== */
+
+
+
+/* Prototipo funzione di debug (definita in main.c) */
+
+void Debug_Printf(const char *format, ...);
+
+
+
+/* Macro DEBUG generiche */
 #if DEBUG_ENABLED
+
     #define DEBUG_PRINT(...)  Debug_Printf(__VA_ARGS__)
+    #define DEBUG_Error(...)  do { Debug_Printf("[ERROR] "); Debug_Printf(__VA_ARGS__); Debug_Printf("\r\n"); } while(0)
+    #define DEBUG_Warning(...) do { Debug_Printf("[WARN] "); Debug_Printf(__VA_ARGS__); Debug_Printf("\r\n"); } while(0)
+    #define DEBUG_Info(...)   do { Debug_Printf("[INFO] "); Debug_Printf(__VA_ARGS__); Debug_Printf("\r\n"); } while(0)
+    #define DEBUG_Debug(...)  do { Debug_Printf("[DEBUG] "); Debug_Printf(__VA_ARGS__); Debug_Printf("\r\n"); } while(0)
+
 #else
+
     #define DEBUG_PRINT(...)
+
+    #define DEBUG_Error(...)
+
+    #define DEBUG_Warning(...)
+
+    #define DEBUG_Info(...)
+
+    #define DEBUG_Debug(...)
+
 #endif
 
 #endif /* APP_CONFIG_H */

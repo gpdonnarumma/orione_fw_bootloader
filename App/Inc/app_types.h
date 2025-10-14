@@ -340,9 +340,9 @@ typedef struct {
 #define G_TO_MS2(g)         ((g) * 9.80665f)
 
 /* Controllo bit */
-#define SET_BIT(reg, bit)   ((reg) |= (bit))
-#define CLEAR_BIT(reg, bit) ((reg) &= ~(bit))
-#define CHECK_BIT(reg, bit) ((reg) & (bit))
-#define TOGGLE_BIT(reg, bit)((reg) ^= (bit))
+//#define SET_BIT(reg, bit)   ((reg) |= (bit))
+//#define CLEAR_BIT(reg, bit) ((reg) &= ~(bit))
+//#define CHECK_BIT(reg, bit) ((reg) & (bit))
+//#define TOGGLE_BIT(reg, bit)((reg) ^= (bit))
 
 #endif /* APP_TYPES_H */

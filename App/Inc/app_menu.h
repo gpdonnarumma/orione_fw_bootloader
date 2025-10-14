@@ -1,314 +1,226 @@
 /**
- * @file    app_menu.h
- * @brief   Header del sistema menu interattivo CLI per ORIONE GPS Tracker
- * @version 1.0
- * @date    2024
- */
+  ******************************************************************************
+  * @file           app_menu.h
+  * @brief          Menu interattivo CLI per sistema ORIONE GPS Tracker
+  * @author         ORIONE Team
+  * @version        1.0
+  * @date           2024
+  *
+  * @details        Gestisce il menu principale con le seguenti funzioni:
+  *                 1. Setup Modem (PIN, APN, orario)
+  *                 2. Test Lettura sensori
+  *                 3. Test invio lettura sensori
+  *                 4. Test invio immagine
+  *                 5. Installazione dispositivo
+  *                 6. Modalità AUTO (avvio)
+  *
+  *                 Supporta comando QUIT per ritorno al menu da qualsiasi modalità
+  ******************************************************************************
+  */
 
 #ifndef APP_MENU_H
 #define APP_MENU_H
 
-/* ==================================================================== */
-/*                              INCLUDES                               */
-/* ==================================================================== */
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* -------------------------------------------------------------------------- */
+/* Includes                                                                   */
+/* -------------------------------------------------------------------------- */
 
 #include <stdint.h>
 #include <stdbool.h>
-#include <stddef.h>
-#include "app_types.h"  // Include principale per tutti i tipi condivisi
+#include "app_types.h"
+#include "app_config.h"
 
-/* ==================================================================== */
-/*                              DEFINES                                */
-/* ==================================================================== */
+/* -------------------------------------------------------------------------- */
+/* Public Defines                                                             */
+/* -------------------------------------------------------------------------- */
 
-#define MENU_RX_BUFFER_SIZE     128
-#define MENU_TX_BUFFER_SIZE     512
+/* Dimensioni buffer input */
+#define MENU_INPUT_BUFFER_SIZE      128
+#define MENU_COMMAND_MAX_LENGTH     32
 
-// Timeout menu - usa valore da app_config.h se definito, altrimenti default
-#ifndef MENU_TIMEOUT_MS
-#define MENU_TIMEOUT_MS         300000  // 5 minuti timeout inattività
-#endif
+/* Timeout input in millisecondi */
+#define MENU_INPUT_TIMEOUT_MS       30000
 
-#define MENU_PROMPT             "\r\nORIONE> "
-#define MENU_WELCOME_MSG        "\r\n=== ORIONE GPS TRACKER V2.0 ===\r\n"
-#define MENU_CMD_MAX_LEN        32
-#define MENU_ARG_MAX_LEN        128
+/* Codici voci menu principale */
+#define MENU_SETUP_MODEM            1
+#define MENU_TEST_READ_SENSORS      2
+#define MENU_TEST_SEND_SENSORS      3
+#define MENU_TEST_SEND_IMAGE        4
+#define MENU_INSTALL_DEVICE         5
+#define MENU_START_AUTO             6
 
-/* ==================================================================== */
-/*                         TIPI E STRUTTURE                            */
-/* ==================================================================== */
+/* -------------------------------------------------------------------------- */
+/* Public Types                                                               */
+/* -------------------------------------------------------------------------- */
 
 /**
- * @brief Stati del sistema menu
+ * @brief Stati del menu
  */
 typedef enum {
-    MENU_STATE_INIT,
-    MENU_STATE_SHOW_MAIN,
-    MENU_STATE_WAIT_INPUT,
-    MENU_STATE_PROCESS_CMD,
-    MENU_STATE_INACTIVE,
-    MENU_STATE_ERROR
+    MENU_STATE_IDLE = 0,        /**< Menu non attivo */
+    MENU_STATE_MAIN,            /**< Menu principale visualizzato */
+    MENU_STATE_WAITING_INPUT,   /**< In attesa input utente */
+    MENU_STATE_SETUP_MODEM,     /**< Setup modem in corso */
+    MENU_STATE_TESTING,         /**< Test in esecuzione */
+    MENU_STATE_RUNNING          /**< Modalità operativa attiva */
 } menu_state_t;
 
 /**
- * @brief Comandi menu principale
- * Nota: Usa una nuova enumerazione per evitare conflitti con menu_command_t in app_types.h
+ * @brief Sottostati per Setup Modem
  */
 typedef enum {
-    MENU_OPT_SETUP_MODEM = 1,
-    MENU_OPT_TEST_SENSORS,
-    MENU_OPT_TEST_SEND_DATA,
-    MENU_OPT_TEST_SEND_IMAGE,
-    MENU_OPT_INSTALLATION,
-    MENU_OPT_DIAGNOSTICS,
-    MENU_OPT_CONFIG_SYSTEM,
-    MENU_OPT_INFO_SYSTEM,
-    MENU_OPT_REBOOT,
-    MENU_OPT_EXIT,
-    MENU_OPT_MAX
-} menu_option_t;
+    SETUP_IDLE = 0,
+    SETUP_PIN,                  /**< Inserimento PIN */
+    SETUP_APN,                  /**< Inserimento APN */
+    SETUP_SCHEDULE              /**< Inserimento orario invio */
+} setup_state_t;
 
-
+/**
+ * @brief Risultato operazione menu
+ */
 typedef enum {
-    MENU_CMD_SETUP_MODEM = 0,     /*!< Comando 1 - Setup modem */
-    MENU_CMD_TEST_SENSORS,        /*!< Comando 2 - Test lettura sensori */
-    MENU_CMD_TEST_SEND_DATA,      /*!< Comando 3 - Test invio dati sensori */
-    MENU_CMD_TEST_SEND_IMAGE,     /*!< Comando 4 - Test invio immagine */
-    MENU_CMD_INSTALLATION,        /*!< Comando 5 - Installazione dispositivo */
-    MENU_CMD_AUTO_MODE,           /*!< Comando 6 - Modalità automatica */
-    MENU_CMD_INVALID              /*!< Comando non valido / input errato */
-} menu_command_t;
+    MENU_RESULT_OK = 0,
+    MENU_RESULT_BACK,           /**< Torna al menu precedente */
+    MENU_RESULT_ERROR,          /**< Errore generico */
+    MENU_RESULT_TIMEOUT,        /**< Timeout input */
+    MENU_RESULT_INVALID_INPUT,  /**< Input non valido */
+    MENU_RESULT_EXIT            /**< Esci dal menu */
+} menu_result_t;
+
+/* -------------------------------------------------------------------------- */
+/* Public Functions                                                           */
+/* -------------------------------------------------------------------------- */
 
 /**
- * @brief Struttura comando parsato
- * Estende menu_command_t da app_types.h se necessario
- */
-typedef struct {
-    char cmd[MENU_CMD_MAX_LEN];
-    char args[MENU_ARG_MAX_LEN];
-    uint8_t argc;
-    char *argv[10];  // Max 10 argomenti
-} menu_parsed_cmd_t;
-
-/**
- * @brief Struttura per voce di menu
- */
-typedef struct {
-    menu_option_t id;
-    const char *code;           // Codice comando (es. "SM", "TS")
-    const char *description;    // Descrizione per menu
-    void (*handler)(const menu_parsed_cmd_t *cmd);  // Handler comando
-    bool requires_confirmation; // Richiede conferma
-} menu_entry_t;
-
-/**
- * @brief Contesto menu
- */
-typedef struct {
-    menu_state_t state;
-    menu_option_t selected_option;
-    bool active;
-    char rx_buffer[MENU_RX_BUFFER_SIZE];
-    char tx_buffer[MENU_TX_BUFFER_SIZE];
-    uint16_t rx_index;
-    uint32_t last_activity_time;
-    bool echo_enabled;
-    bool color_enabled;
-    uint8_t access_level;  // 0=user, 1=tech, 2=admin
-} menu_context_t;
-
-/* ==================================================================== */
-/*                          PROTOTIPI FUNZIONI                         */
-/* ==================================================================== */
-
-/**
- * @brief Inizializza sistema menu
+ * @brief Inizializza il modulo menu
  * @return APP_OK se successo
+ * @note Deve essere chiamata prima di qualsiasi altra funzione menu
  */
 app_status_t MENU_Init(void);
 
 /**
- * @brief Deinizializza sistema menu
+ * @brief Task principale del menu
+ * @note Da chiamare periodicamente per gestire menu e input utente
+ *       Gestisce automaticamente la visualizzazione e navigazione
  */
-void MENU_Deinit(void);
+void MENU_Task(void);
 
 /**
- * @brief Avvia sessione menu
- * @return APP_OK se successo
- */
-app_status_t MENU_Start(void);
-
-/**
- * @brief Ferma sessione menu
- */
-void MENU_Stop(void);
-
-/**
- * @brief Processa input menu
- * @note Da chiamare periodicamente o su ricezione carattere
- */
-void MENU_Process(void);
-
-/**
- * @brief Mostra menu principale
+ * @brief Mostra il menu principale
+ * @note Visualizza le 6 opzioni disponibili sulla console debug
  */
 void MENU_ShowMain(void);
 
 /**
- * @brief Mostra menu configurazione
+ * @brief Processa input utente
+ * @param input Stringa input ricevuta dall'utente
+ * @return Risultato elaborazione input
+ * @note Gestisce selezione menu e comando QUIT
  */
-void MENU_ShowConfig(void);
+menu_result_t MENU_ProcessInput(const char *input);
 
 /**
- * @brief Mostra informazioni sistema
+ * @brief Gestisce comando QUIT
+ * @return APP_OK se comando eseguito
+ * @note Riporta il sistema in modalità IDLE e mostra il menu
  */
-void MENU_ShowSystemInfo(void);
+app_status_t MENU_HandleQuit(void);
 
 /**
- * @brief Mostra diagnostica
+ * @brief Ottiene stato corrente del menu
+ * @return Stato corrente del menu
  */
-void MENU_ShowDiagnostics(void);
+menu_state_t MENU_GetState(void);
 
 /**
- * @brief Parsa comando ricevuto
- * @param input Stringa input
- * @param cmd Struttura comando output
- * @return true se parsing OK
+ * @brief Controlla se menu è attivo
+ * @return true se menu è visualizzato o in attesa input
  */
-bool MENU_ParseCommand(const char *input, menu_parsed_cmd_t *cmd);
+bool MENU_IsActive(void);
+
+/* -------------------------------------------------------------------------- */
+/* Menu Item Handlers - Funzioni interne richiamate dal menu                 */
+/* -------------------------------------------------------------------------- */
 
 /**
- * @brief Esegue comando
- * @param cmd Comando parsato
- * @return APP_OK se successo
+ * @brief Handler per Setup Modem (voce 1)
+ * @return Risultato operazione
+ * @note Gestisce inserimento PIN, APN e orario invio
  */
-app_status_t MENU_ExecuteCommand(const menu_parsed_cmd_t *cmd);
+menu_result_t MENU_SetupModem(void);
 
 /**
- * @brief Invia stringa al terminale
- * @param str Stringa da inviare
+ * @brief Handler per Test Lettura Sensori (voce 2)
+ * @return Risultato operazione
+ * @note Mostra inclinazione, temperatura, ID device e GPS
  */
-void MENU_Print(const char *str);
+menu_result_t MENU_TestReadSensors(void);
 
 /**
- * @brief Invia stringa formattata al terminale
- * @param format Formato printf
- * @param ... Argomenti
+ * @brief Handler per Test Invio Sensori (voce 3)
+ * @return Risultato operazione
+ * @note Invia JSON con dati sensori al server
+ */
+menu_result_t MENU_TestSendSensors(void);
+
+/**
+ * @brief Handler per Test Invio Immagine (voce 4)
+ * @return Risultato operazione
+ * @note Invia immagine JPEG dalla camera al server
+ */
+menu_result_t MENU_TestSendImage(void);
+
+/**
+ * @brief Handler per Installazione Dispositivo (voce 5)
+ * @return Risultato operazione
+ * @note Invia sia sensori che immagine al server
+ */
+menu_result_t MENU_InstallDevice(void);
+
+/**
+ * @brief Handler per Avvio Modalità AUTO (voce 6)
+ * @return Risultato operazione
+ * @note Avvia il sistema in modalità operativa AUTO
+ */
+menu_result_t MENU_StartAuto(void);
+
+/* -------------------------------------------------------------------------- */
+/* Utility Functions                                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * @brief Legge una linea di input dalla console
+ * @param buffer Buffer destinazione
+ * @param max_len Lunghezza massima buffer
+ * @param timeout_ms Timeout in millisecondi (0 = no timeout)
+ * @return APP_OK se linea letta con successo
+ */
+app_status_t MENU_ReadLine(char *buffer, uint16_t max_len, uint32_t timeout_ms);
+
+/**
+ * @brief Stampa messaggio formattato sulla console
+ * @param format Stringa formato printf
+ * @param ... Argomenti variabili
  */
 void MENU_Printf(const char *format, ...);
 
 /**
- * @brief Invia nuova linea
+ * @brief Stampa linea separatrice
  */
-void MENU_PrintNewLine(void);
+void MENU_PrintSeparator(void);
 
 /**
- * @brief Richiede conferma utente
- * @param prompt Messaggio prompt
- * @return true se confermato
+ * @brief Attende pressione tasto per continuare
+ * @param message Messaggio da visualizzare (NULL per default)
  */
-bool MENU_GetConfirmation(const char *prompt);
+void MENU_WaitKey(const char *message);
 
-/**
- * @brief Ottiene input utente
- * @param buffer Buffer output
- * @param max_len Lunghezza massima
- * @param prompt Messaggio prompt
- * @return Lunghezza stringa ricevuta
- */
-int MENU_GetInput(char *buffer, size_t max_len, const char *prompt);
-
-/**
- * @brief Handler comandi menu - Setup Modem
- */
-void MENU_HandleSetupModem(const menu_parsed_cmd_t *cmd);
-
-/**
- * @brief Handler comandi menu - Test Sensori
- */
-void MENU_HandleTestSensors(const menu_parsed_cmd_t *cmd);
-
-/**
- * @brief Handler comandi menu - Test Invio Dati
- */
-void MENU_HandleTestSendData(const menu_parsed_cmd_t *cmd);
-
-/**
- * @brief Handler comandi menu - Test Invio Immagine
- */
-void MENU_HandleTestSendImage(const menu_parsed_cmd_t *cmd);
-
-/**
- * @brief Handler comandi menu - Installazione
- */
-void MENU_HandleInstallation(const menu_parsed_cmd_t *cmd);
-
-/**
- * @brief Handler comandi menu - Diagnostica
- */
-void MENU_HandleDiagnostics(const menu_parsed_cmd_t *cmd);
-
-/**
- * @brief Handler comandi menu - Configurazione Sistema
- */
-void MENU_HandleConfigSystem(const menu_parsed_cmd_t *cmd);
-
-/**
- * @brief Handler comandi menu - Info Sistema
- */
-void MENU_HandleInfoSystem(const menu_parsed_cmd_t *cmd);
-
-/**
- * @brief Handler comandi menu - Reboot
- */
-void MENU_HandleReboot(const menu_parsed_cmd_t *cmd);
-
-/**
- * @brief Callback ricezione carattere UART
- * @note Da chiamare da ISR UART
- */
-void MENU_UartRxCallback(void);
-
-/**
- * @brief Imposta livello di accesso
- * @param level Livello (0=user, 1=tech, 2=admin)
- */
-void MENU_SetAccessLevel(uint8_t level);
-
-/**
- * @brief Ottiene contesto menu
- * @return Puntatore al contesto
- */
-menu_context_t* MENU_GetContext(void);
-
-/**
- * @brief Task gestione menu
- * @param argument Parametro task (non usato)
- */
-void MENU_Task(void *argument);
-
-/* ==================================================================== */
-/*                        MACRO PER COLORI ANSI                        */
-/* ==================================================================== */
-
-#ifdef MENU_ENABLE_COLORS
-#define MENU_COLOR_RESET    "\033[0m"
-#define MENU_COLOR_RED      "\033[31m"
-#define MENU_COLOR_GREEN    "\033[32m"
-#define MENU_COLOR_YELLOW   "\033[33m"
-#define MENU_COLOR_BLUE     "\033[34m"
-#define MENU_COLOR_MAGENTA  "\033[35m"
-#define MENU_COLOR_CYAN     "\033[36m"
-#define MENU_COLOR_WHITE    "\033[37m"
-#else
-#define MENU_COLOR_RESET    ""
-#define MENU_COLOR_RED      ""
-#define MENU_COLOR_GREEN    ""
-#define MENU_COLOR_YELLOW   ""
-#define MENU_COLOR_BLUE     ""
-#define MENU_COLOR_MAGENTA  ""
-#define MENU_COLOR_CYAN     ""
-#define MENU_COLOR_WHITE    ""
+#ifdef __cplusplus
+}
 #endif
 
 #endif /* APP_MENU_H */

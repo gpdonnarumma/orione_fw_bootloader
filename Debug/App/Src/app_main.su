@@ -1,0 +1,12 @@
+../App/Src/app_main.c:94:14:APP_Init	16	static
+../App/Src/app_main.c:145:6:APP_Task	16	static
+../App/Src/app_main.c:191:14:APP_GetState	16	static
+../App/Src/app_main.c:204:6:APP_AccelInterruptHandler	4	static
+../App/Src/app_main.c:213:6:APP_TempInterruptHandler	4	static
+../App/Src/app_main.c:226:21:init_hardware	16	static
+../App/Src/app_main.c:254:21:init_drivers	8	static
+../App/Src/app_main.c:295:21:init_modules	8	static
+../App/Src/app_main.c:321:13:check_debug_input	16	static
+../App/Src/app_main.c:354:13:handle_mode_actions	616	static
+../App/Src/app_main.c:463:13:read_sensors_and_notify	40	static
+../App/Src/app_main.c:489:13:send_data_and_image	32	static

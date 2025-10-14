@@ -23,9 +23,6 @@
 #define AT_CMD_GPS_NMEA_ON      "AT+CGPSOUT=1"     /* Abilita output NMEA */
 #define AT_CMD_GPS_NMEA_OFF     "AT+CGPSOUT=0"     /* Disabilita output NMEA */
 
-/* Costanti per calcoli */
-#define DEG_TO_RAD              (M_PI / 180.0)
-#define RAD_TO_DEG              (180.0 / M_PI)
 
 /* Private function prototypes -----------------------------------------------*/
 static gnss_error_t parse_gps_info(const char *response, gnss_position_t *position);
@@ -503,10 +500,10 @@ float GNSS_CalculateDistance(const gnss_position_t *pos1,
     }
 
     /* Converti in radianti */
-    double lat1_rad = pos1->latitude * DEG_TO_RAD;
-    double lat2_rad = pos2->latitude * DEG_TO_RAD;
-    double lon1_rad = pos1->longitude * DEG_TO_RAD;
-    double lon2_rad = pos2->longitude * DEG_TO_RAD;
+    double lat1_rad = pos1->latitude * DEG_TO_RAD2;
+    double lat2_rad = pos2->latitude * DEG_TO_RAD2;
+    double lon1_rad = pos1->longitude * DEG_TO_RAD2;
+    double lon2_rad = pos2->longitude * DEG_TO_RAD2;
 
     /* Differenze */
     double dlat = lat2_rad - lat1_rad;

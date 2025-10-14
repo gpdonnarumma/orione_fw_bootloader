@@ -3,337 +3,472 @@
   * @file           app_modes.c
   * @brief          Implementazione gestione modalità operative ORIONE
   * @author         ORIONE Team
+  * @version        2.0
+  * @date           2024
   ******************************************************************************
   */
 
-/* Includes ------------------------------------------------------------------*/
+/* -------------------------------------------------------------------------- */
+/* Includes                                                                   */
+/* -------------------------------------------------------------------------- */
+
 #include "app_modes.h"
-#include "app_config.h"
-#include "app_comm.h"
+#include "orione_hal.h"
 #include "orione_sensors.h"
-#include "orione_modem.h"
 #include "orione_gnss.h"
-#include "orione_camera.h"
-#include "cmsis_os.h"
-#include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <stdio.h>
 
-/* Private defines -----------------------------------------------------------*/
-#define GPS_MOTION_THRESHOLD    0.0001  // ~11 metri di movimento
+/* -------------------------------------------------------------------------- */
+/* Private defines                                                            */
+/* -------------------------------------------------------------------------- */
 
-/* Private variables ---------------------------------------------------------*/
-static ModeContext_t g_mode_context = {
-    .current_mode = SYSTEM_MODE_IDLE,
-    .previous_mode = SYSTEM_MODE_IDLE,
-    .low_power_enabled = false,
-    .modem_powered = false,
-    .sensors_active = true,
-    .mode_changes = 0,
-    .total_sends = 0,
-    .last_mode_change_time = 0
-};
+/* Timer in millisecondi (usa macro da app_config.h) */
+#define TIMER_5_MIN_MS          MINUTES_TO_MS(5)
+#define TIMER_20_MIN_MS         MINUTES_TO_MS(20)
+#define TIMER_90_MIN_MS         MINUTES_TO_MS(90)
+#define TIMER_8_HOURS_MS        HOURS_TO_MS(8)
+#define TIMER_24_HOURS_MS       HOURS_TO_MS(24)
+#define TIMER_48_HOURS_MS       HOURS_TO_MS(48)
 
-static uint32_t g_system_start_time = 0;
-static bool g_modes_initialized = false;
+/* Calcolo distanza GPS per rilevamento movimento */
+#define GPS_NO_MOVE_METERS      10.0f
+#define EARTH_RADIUS_M          6371000.0
 
-/* Private function prototypes -----------------------------------------------*/
-static void modes_process_idle(void);
-static void modes_process_viaggio(void);
-static void modes_process_orario(void);
-static void modes_process_vibrazioni(void);
-static void modes_process_auto(void);
-static bool modes_check_gps_motion(double lat1, double lon1, double lat2, double lon2);
-static app_status_t modes_send_sensor_data(AlarmFlag_t flag);
-static app_status_t modes_send_image_data(void);
-static app_status_t modes_send_all_data(AlarmFlag_t flag);
-static void modes_enter_low_power_internal(void);
-static void modes_exit_low_power_internal(void);
-
-/* Public functions ----------------------------------------------------------*/
+/* -------------------------------------------------------------------------- */
+/* Private types                                                              */
+/* -------------------------------------------------------------------------- */
 
 /**
- * @brief Inizializza il modulo gestione modalità
+ * @brief Stato interno modalità VIAGGIO
+ */
+typedef struct {
+    gps_buffer_t buffer;                  /* Buffer posizioni GPS */
+    uint32_t last_gps_time;               /* Ultimo campionamento GPS */
+    uint32_t no_movement_start;           /* Inizio periodo senza movimento */
+    gps_position_t last_position;         /* Ultima posizione per confronto */
+    bool has_last_position;               /* Flag posizione valida */
+} viaggio_state_t;
+
+/**
+ * @brief Stato interno modalità ORARIO
+ */
+typedef struct {
+    uint8_t send_hour;                    /* Ora invio (0-23) */
+    uint8_t send_minute;                  /* Minuto invio (0-59) */
+    uint32_t last_send_time;              /* Ultimo invio effettuato */
+    bool sent_today;                      /* Flag invio giornaliero */
+} orario_state_t;
+
+/**
+ * @brief Stato interno modalità VIBRAZIONI
+ */
+typedef struct {
+    uint32_t timer_90min_start;           /* Start timer 90 minuti */
+    uint32_t timer_48h_start;             /* Start timer 48 ore */
+    uint32_t last_vibration_time;         /* Ultima vibrazione rilevata */
+    bool vibration_detected;              /* Flag per vibrazione */
+} vibration_state_t;
+
+/**
+ * @brief Stato interno modalità AUTO
+ */
+typedef struct {
+    uint32_t timer_90min_start;           /* Start timer 90 minuti */
+    uint32_t timer_48h_start;             /* Start timer 48 ore */
+    uint32_t first_send_time;             /* Primo invio finestra 8h */
+    uint8_t send_count_8h;                /* Contatore invii in 8h */
+    uint32_t lock_until;                  /* Lock modalità fino a questo tempo */
+    bool locked_to_orario;                /* Lock a ORARIO per 48h */
+} auto_state_t;
+
+/* -------------------------------------------------------------------------- */
+/* Private variables                                                          */
+/* -------------------------------------------------------------------------- */
+
+/* Stato corrente */
+static operation_mode_t current_mode = MODE_IDLE;
+static alarm_type_t current_alarm = ALARM_NONE;
+
+/* Stati specifici per modalità */
+static viaggio_state_t viaggio_state;
+static orario_state_t orario_state;
+static vibration_state_t vibration_state;
+static auto_state_t auto_state;
+
+/* Ultima lettura sensori per confronti */
+static sensor_data_t last_sensors;
+static bool has_sensor_data = false;
+
+/* Flag controllo risorse */
+static bool modem_active = false;
+static bool gps_active = false;
+
+/* -------------------------------------------------------------------------- */
+/* Private function prototypes                                                */
+/* -------------------------------------------------------------------------- */
+
+static mode_action_t process_idle(uint32_t tick_ms);
+static mode_action_t process_viaggio(uint32_t tick_ms);
+static mode_action_t process_orario(uint32_t tick_ms);
+static mode_action_t process_vibration(uint32_t tick_ms);
+static mode_action_t process_auto(uint32_t tick_ms);
+static mode_action_t check_alarms(sensor_data_t *data);
+static void enter_mode(operation_mode_t new_mode, uint32_t tick_ms);
+static void exit_mode(operation_mode_t old_mode);
+static bool detect_vibration(const sensor_data_t *data);
+static float calculate_tilt_angle(const accel_data_t *accel);
+static float gps_distance_meters(double lat1, double lon1, double lat2, double lon2);
+
+/* -------------------------------------------------------------------------- */
+/* Public functions                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * @brief Inizializza il modulo modalità
  */
 app_status_t MODES_Init(void)
 {
-    if (g_modes_initialized) {
-        return APP_OK;
-    }
+    /* Reset stati */
+    memset(&viaggio_state, 0, sizeof(viaggio_state));
+    memset(&orario_state, 0, sizeof(orario_state));
+    memset(&vibration_state, 0, sizeof(vibration_state));
+    memset(&auto_state, 0, sizeof(auto_state));
 
-    DEBUG_PRINT("MODES: Inizializzazione modulo modalità\n");
+    /* Configurazione default orario */
+    orario_state.send_hour = DEFAULT_SEND_HOUR;
+    orario_state.send_minute = DEFAULT_SEND_MINUTE;
 
-    // Reset contesto
-    memset(&g_mode_context, 0, sizeof(ModeContext_t));
-    g_mode_context.current_mode = SYSTEM_MODE_IDLE;
-    g_mode_context.previous_mode = SYSTEM_MODE_IDLE;
-    g_mode_context.sensors_active = true;
+    /* Stato iniziale */
+    current_mode = MODE_IDLE;
+    current_alarm = ALARM_NONE;
+    has_sensor_data = false;
+    modem_active = false;
+    gps_active = false;
 
-    // Salva tempo di avvio sistema
-    g_system_start_time = HAL_GetTick();
-
-    g_modes_initialized = true;
-
-    DEBUG_PRINT("MODES: Inizializzazione completata\n");
+    Orion_Debug_Print("[MODES] Module initialized\r\n");
     return APP_OK;
 }
 
 /**
- * @brief Task principale gestione modalità
+ * @brief Processa la modalità corrente
  */
-void MODES_Process(void)
+mode_action_t MODES_Process(uint32_t tick_ms)
 {
-    if (!g_modes_initialized) {
-        return;
-    }
+    mode_action_t action = ACTION_NONE;
 
-    // Processa in base alla modalità corrente
-    switch (g_mode_context.current_mode) {
-        case SYSTEM_MODE_IDLE:
-            modes_process_idle();
+    /* Processa in base alla modalità corrente */
+    switch (current_mode) {
+        case MODE_IDLE:
+            action = process_idle(tick_ms);
             break;
 
-        case SYSTEM_MODE_VIAGGIO:
-            modes_process_viaggio();
+        case MODE_VIAGGIO:
+            action = process_viaggio(tick_ms);
             break;
 
-        case SYSTEM_MODE_ORARIO:
-            modes_process_orario();
+        case MODE_ORARIO:
+            action = process_orario(tick_ms);
             break;
 
-        case SYSTEM_MODE_VIBRAZIONI:
-            modes_process_vibrazioni();
+        case MODE_VIBRAZIONI:
+            action = process_vibration(tick_ms);
             break;
 
-        case SYSTEM_MODE_AUTO:
-            modes_process_auto();
-            break;
-
-        case SYSTEM_MODE_TEST:
-        case SYSTEM_MODE_INSTALLATION:
-            // Gestite altrove
-            break;
-
-        case SYSTEM_MODE_LOW_POWER:
-            // In low power, solo controllo interrupt
-            osDelay(1000);
+        case MODE_AUTO:
+            action = process_auto(tick_ms);
             break;
 
         default:
-            DEBUG_ERROR("MODES: Modalità sconosciuta %d\n", g_mode_context.current_mode);
             break;
     }
+
+    return action;
+}
+
+/**
+ * @brief Gestisce evento dai sensori
+ */
+mode_action_t MODES_HandleSensorData(const sensor_data_t *data)
+{
+    if (!data) {
+        return ACTION_NONE;
+    }
+
+    mode_action_t action = ACTION_NONE;
+
+    /* Salva ultima lettura */
+    memcpy(&last_sensors, data, sizeof(sensor_data_t));
+    has_sensor_data = true;
+
+    /* Verifica allarmi (hanno priorità) - passa una copia modificabile */
+    sensor_data_t temp_data = *data;
+    action = check_alarms(&temp_data);
+    if (action != ACTION_NONE) {
+        return action;
+    }
+
+    /* Calcola inclinazione usando i dati corretti dell'accelerometro */
+    float tilt = calculate_tilt_angle(&data->accel);
+
+    /* Transizione a VIAGGIO se inclinazione > 20° e non in allarme */
+    if (current_mode != MODE_VIAGGIO && tilt > TILT_THRESHOLD_HIGH) {
+        Orion_Debug_Print("[MODES] Tilt %.1f° > threshold, entering VIAGGIO\r\n", tilt);
+        MODES_SetMode(MODE_VIAGGIO);
+        return ACTION_SEND_SENSORS;
+    }
+
+    /* Rileva vibrazioni per modalità VIBRAZIONI/AUTO */
+    if (detect_vibration(data)) {
+        uint32_t now = Orion_GetTick();
+
+        if (current_mode == MODE_VIBRAZIONI) {
+            /* Reset timer 90 minuti */
+            vibration_state.timer_90min_start = now;
+            vibration_state.last_vibration_time = now;
+            vibration_state.vibration_detected = true;
+            Orion_Debug_Print("[MODES] Vibration detected, reset 90min timer\r\n");
+
+        } else if (current_mode == MODE_AUTO) {
+            /* Reset timer 90 minuti */
+            auto_state.timer_90min_start = now;
+            Orion_Debug_Print("[MODES] Vibration detected, reset 90min timer\r\n");
+
+        } else if (current_mode == MODE_IDLE || current_mode == MODE_ORARIO) {
+            /* Transizione a VIBRAZIONI o AUTO se non bloccato */
+            if (!auto_state.locked_to_orario || now > auto_state.lock_until) {
+                /* Per semplicità, usiamo VIBRAZIONI come default */
+                Orion_Debug_Print("[MODES] Vibration detected, entering VIBRAZIONI\r\n");
+                MODES_SetMode(MODE_VIBRAZIONI);
+            }
+        }
+    }
+
+    return ACTION_NONE;
+}
+
+/**
+ * @brief Gestisce evento GPS
+ */
+mode_action_t MODES_HandleGpsData(const gps_position_t *position)
+{
+    if (!position || current_mode != MODE_VIAGGIO) {
+        return ACTION_NONE;
+    }
+
+    uint32_t now = Orion_GetTick();
+
+    /* Aggiungi posizione al buffer se è ora */
+    if (now - viaggio_state.last_gps_time >= TIMER_5_MIN_MS) {
+        /* Aggiungi al buffer circolare */
+        uint8_t idx = viaggio_state.buffer.write_index;
+        viaggio_state.buffer.positions[idx] = *position;
+        viaggio_state.buffer.write_index = (idx + 1) % 12;
+
+        if (viaggio_state.buffer.count < 12) {
+            viaggio_state.buffer.count++;
+        }
+
+        viaggio_state.last_gps_time = now;
+        Orion_Debug_Print("[MODES] GPS position added to buffer (%u positions)\r\n",
+                          viaggio_state.buffer.count);
+
+        /* Verifica movimento */
+        if (viaggio_state.has_last_position) {
+            float distance = gps_distance_meters(
+                viaggio_state.last_position.latitude,
+                viaggio_state.last_position.longitude,
+                position->latitude,
+                position->longitude
+            );
+
+            if (distance < GPS_NO_MOVE_METERS) {
+                /* Non si muove */
+                if (viaggio_state.no_movement_start == 0) {
+                    viaggio_state.no_movement_start = now;
+                } else if (now - viaggio_state.no_movement_start >= TIMER_20_MIN_MS) {
+                    /* 20 minuti senza movimento */
+                    Orion_Debug_Print("[MODES] No movement for 20min, sending track and switching to ORARIO\r\n");
+                    viaggio_state.has_last_position = false;
+                    MODES_SetMode(MODE_ORARIO);
+                    return ACTION_SEND_GPS_TRACK;
+                }
+            } else {
+                /* Si muove, reset timer */
+                viaggio_state.no_movement_start = 0;
+            }
+        }
+
+        /* Salva posizione per confronto */
+        viaggio_state.last_position = *position;
+        viaggio_state.has_last_position = true;
+
+        /* Se buffer pieno (12 posizioni), invia */
+        if (viaggio_state.buffer.count >= 12) {
+            Orion_Debug_Print("[MODES] GPS buffer full, sending track\r\n");
+            return ACTION_SEND_GPS_TRACK;
+        }
+    }
+
+    return ACTION_NONE;
 }
 
 /**
  * @brief Cambia modalità operativa
  */
-app_status_t MODES_SetMode(SystemMode_t new_mode)
+app_status_t MODES_SetMode(operation_mode_t new_mode)
 {
-    if (new_mode == g_mode_context.current_mode) {
+    if (new_mode == current_mode) {
         return APP_OK;
     }
 
-    DEBUG_PRINT("MODES: Cambio modalità da %s a %s\n",
-                MODES_GetModeName(g_mode_context.current_mode),
-                MODES_GetModeName(new_mode));
-
-    // Salva modalità precedente
-    g_mode_context.previous_mode = g_mode_context.current_mode;
-
-    // Cleanup modalità precedente
-    switch (g_mode_context.current_mode) {
-        case SYSTEM_MODE_VIAGGIO:
-            // Se ci sono posizioni GPS da inviare, inviale
-            if (g_mode_context.mode_data.viaggio.gps_buffer.count > 0) {
-                COMM_SendGpsTrack(g_system_config.device_id,
-                                 &g_mode_context.mode_data.viaggio.gps_buffer, NULL);
-                g_mode_context.mode_data.viaggio.gps_buffer.count = 0;
-            }
-            break;
-
-        case SYSTEM_MODE_LOW_POWER:
-            modes_exit_low_power_internal();
-            break;
-
-        default:
-            break;
+    /* Verifica transizioni permesse */
+    if (auto_state.locked_to_orario && new_mode == MODE_VIBRAZIONI) {
+        Orion_Debug_Print("[MODES] Cannot enter VIBRAZIONI, locked to ORARIO for 48h\r\n");
+        return APP_BUSY;
     }
 
-    // Inizializza nuova modalità
-    switch (new_mode) {
-        case SYSTEM_MODE_VIAGGIO:
-            memset(&g_mode_context.mode_data.viaggio, 0, sizeof(ViaggioState_t));
-            g_mode_context.mode_data.viaggio.last_motion_time = HAL_GetTick();
-            // Invia lettura sensori all'attivazione
-            modes_send_sensor_data(ALARM_NONE);
-            break;
+    uint32_t now = Orion_GetTick();
 
-        case SYSTEM_MODE_ORARIO:
-            memset(&g_mode_context.mode_data.orario, 0, sizeof(OrarioState_t));
-            // Calcola prossimo invio
-            if (g_mode_context.mode_data.orario.schedule_active) {
-                // TODO: Calcolare prossimo orario basato su RTC
-                g_mode_context.mode_data.orario.next_send_time =
-                    HAL_GetTick() + MODE_SCHEDULE_INTERVAL_MS;
-            }
-            modes_enter_low_power_internal();
-            break;
+    Orion_Debug_Print("[MODES] Mode change: %s -> %s\r\n",
+                      MODES_GetModeName(current_mode),
+                      MODES_GetModeName(new_mode));
 
-        case SYSTEM_MODE_VIBRAZIONI:
-            memset(&g_mode_context.mode_data.vibrazioni, 0, sizeof(VibrazioniState_t));
-            g_mode_context.mode_data.vibrazioni.vibration_timer_start = HAL_GetTick();
-            g_mode_context.mode_data.vibrazioni.no_vibration_timer_start = HAL_GetTick();
-            break;
+    /* Esci dalla modalità corrente */
+    exit_mode(current_mode);
 
-        case SYSTEM_MODE_AUTO:
-            memset(&g_mode_context.mode_data.auto_mode, 0, sizeof(AutoState_t));
-            g_mode_context.mode_data.auto_mode.send_window_start = HAL_GetTick();
-            g_mode_context.mode_data.auto_mode.vibration_timer_start = HAL_GetTick();
-            g_mode_context.mode_data.auto_mode.no_activity_timer_start = HAL_GetTick();
-            break;
+    /* Entra nella nuova modalità */
+    enter_mode(new_mode, now);
 
-        case SYSTEM_MODE_LOW_POWER:
-            modes_enter_low_power_internal();
-            break;
-
-        case SYSTEM_MODE_IDLE:
-            MODES_ResetAllTimers();
-            break;
-
-        default:
-            break;
-    }
-
-    // Aggiorna modalità corrente
-    g_mode_context.current_mode = new_mode;
-    g_mode_context.mode_changes++;
-    g_mode_context.last_mode_change_time = HAL_GetTick();
-
+    current_mode = new_mode;
     return APP_OK;
 }
 
 /**
  * @brief Ottiene modalità corrente
  */
-SystemMode_t MODES_GetCurrentMode(void)
+operation_mode_t MODES_GetCurrentMode(void)
 {
-    return g_mode_context.current_mode;
+    return current_mode;
 }
 
 /**
- * @brief Ottiene stringa descrittiva modalità
+ * @brief Ottiene stato dettagliato
  */
-const char* MODES_GetModeName(SystemMode_t mode)
+app_status_t MODES_GetStatus(mode_status_t *status)
 {
-    switch (mode) {
-        case SYSTEM_MODE_IDLE:         return "IDLE";
-        case SYSTEM_MODE_VIAGGIO:      return "VIAGGIO";
-        case SYSTEM_MODE_ORARIO:       return "ORARIO";
-        case SYSTEM_MODE_VIBRAZIONI:   return "VIBRAZIONI";
-        case SYSTEM_MODE_AUTO:         return "AUTO";
-        case SYSTEM_MODE_TEST:         return "TEST";
-        case SYSTEM_MODE_INSTALLATION: return "INSTALLAZIONE";
-        case SYSTEM_MODE_LOW_POWER:    return "LOW_POWER";
-        default:                       return "SCONOSCIUTA";
+    if (!status) {
+        return APP_INVALID_PARAM;
     }
+
+    status->current_mode = current_mode;
+    status->active_alarm = current_alarm;
+    status->modem_required = modem_active;
+    status->gps_required = gps_active;
+    status->gps_positions_count = viaggio_state.buffer.count;
+    status->auto_send_count = auto_state.send_count_8h;
+
+    /* Calcola prossima azione in base alla modalità */
+    //uint32_t now = Orion_GetTick();
+    status->next_action_time = 0;
+
+    switch (current_mode) {
+        case MODE_VIAGGIO:
+            status->next_action_time = viaggio_state.last_gps_time + TIMER_5_MIN_MS;
+            break;
+        case MODE_ORARIO:
+            /* TODO: Calcola prossimo orario programmato quando RTC disponibile */
+            break;
+        case MODE_VIBRAZIONI:
+            status->next_action_time = vibration_state.timer_90min_start + TIMER_90_MIN_MS;
+            break;
+        case MODE_AUTO:
+            status->next_action_time = auto_state.timer_90min_start + TIMER_90_MIN_MS;
+            break;
+        default:
+            break;
+    }
+
+    return APP_OK;
 }
 
 /**
- * @brief Processa evento inclinazione
+ * @brief Configura orario per modalità ORARIO
  */
-void MODES_ProcessTiltEvent(float tilt_x, float tilt_y)
+app_status_t MODES_SetSchedule(uint8_t hour, uint8_t minute)
 {
-    float tilt_magnitude = sqrtf(tilt_x * tilt_x + tilt_y * tilt_y);
+    if (hour > 23 || minute > 59) {
+        return APP_INVALID_PARAM;
+    }
 
-    // Aggiorna valori
-    g_mode_context.alarms.last_tilt_x = tilt_x;
-    g_mode_context.alarms.last_tilt_y = tilt_y;
+    orario_state.send_hour = hour;
+    orario_state.send_minute = minute;
+    orario_state.sent_today = false;
 
-    // Verifica soglie allarme
-    if (tilt_magnitude > MODE_TILT_THRESHOLD_HIGH) {
-        if (!g_mode_context.alarms.tilt_alarm_active) {
-            // Attivazione allarme inclinazione
-            DEBUG_PRINT("MODES: ALLARME_INCLINAZIONE_ON (%.1f°)\n", tilt_magnitude);
-            g_mode_context.alarms.tilt_alarm_active = true;
-            g_mode_context.alarms.tilt_alarm_time = HAL_GetTick();
+    Orion_Debug_Print("[MODES] Schedule set to %02u:%02u\r\n", hour, minute);
+    return APP_OK;
+}
 
-            // Invia dati con flag allarme
-            modes_send_all_data(ALARM_FLAG_TILT_ON);
+/**
+ * @brief Notifica completamento azione
+ */
+void MODES_ActionComplete(mode_action_t action, bool success)
+{
+    uint32_t now = Orion_GetTick();
 
-            // Se in IDLE, passa in modalità VIAGGIO
-            if (g_mode_context.current_mode == SYSTEM_MODE_IDLE ||
-                g_mode_context.current_mode == SYSTEM_MODE_LOW_POWER) {
-                MODES_SetMode(SYSTEM_MODE_VIAGGIO);
+    if (!success) {
+        Orion_Debug_Print("[MODES] Action %s failed\r\n", MODES_GetActionName(action));
+        return;
+    }
+
+    /* Gestisci completamento in base alla modalità */
+    switch (current_mode) {
+        case MODE_VIAGGIO:
+            if (action == ACTION_SEND_GPS_TRACK) {
+                /* Svuota buffer */
+                viaggio_state.buffer.count = 0;
+                viaggio_state.buffer.write_index = 0;
+                Orion_Debug_Print("[MODES] GPS track sent, buffer cleared\r\n");
             }
-        }
-    } else if (tilt_magnitude < MODE_TILT_THRESHOLD_LOW) {
-        if (g_mode_context.alarms.tilt_alarm_active) {
-            // Disattivazione allarme inclinazione
-            DEBUG_PRINT("MODES: ALLARME_INCLINAZIONE_OFF (%.1f°)\n", tilt_magnitude);
-            g_mode_context.alarms.tilt_alarm_active = false;
-
-            // Invia dati con flag allarme off
-            modes_send_all_data(ALARM_FLAG_TILT_OFF);
-        }
-    }
-}
-
-/**
- * @brief Processa evento temperatura
- */
-void MODES_ProcessTemperatureEvent(float temperature)
-{
-    g_mode_context.alarms.last_temperature = temperature;
-
-    // Verifica soglie allarme con isteresi
-    if (temperature > MODE_TEMP_THRESHOLD_HIGH) {
-        if (!g_mode_context.alarms.temp_alarm_active) {
-            // Attivazione allarme temperatura
-            DEBUG_PRINT("MODES: ALLARME_TEMPERATURA_ON (%.1f°C)\n", temperature);
-            g_mode_context.alarms.temp_alarm_active = true;
-            g_mode_context.alarms.temp_alarm_time = HAL_GetTick();
-
-            // Invia dati con flag allarme
-            modes_send_all_data(ALARM_FLAG_TEMP_ON);
-        }
-    } else if (temperature < MODE_TEMP_THRESHOLD_LOW) {
-        if (g_mode_context.alarms.temp_alarm_active) {
-            // Disattivazione allarme temperatura
-            DEBUG_PRINT("MODES: ALLARME_TEMPERATURA_OFF (%.1f°C)\n", temperature);
-            g_mode_context.alarms.temp_alarm_active = false;
-
-            // Invia dati con flag allarme off
-            modes_send_all_data(ALARM_FLAG_TEMP_OFF);
-        }
-    }
-}
-
-/**
- * @brief Processa evento vibrazione
- */
-void MODES_ProcessVibrationEvent(float acceleration)
-{
-    uint32_t now = HAL_GetTick();
-
-    switch (g_mode_context.current_mode) {
-        case SYSTEM_MODE_VIBRAZIONI:
-            g_mode_context.mode_data.vibrazioni.last_vibration_time = now;
-            g_mode_context.mode_data.vibrazioni.vibration_timer_start = now;
-            g_mode_context.mode_data.vibrazioni.vibration_detected = true;
-            DEBUG_PRINT("MODES: Vibrazione rilevata, reset timer 90 minuti\n");
             break;
 
-        case SYSTEM_MODE_AUTO:
-            g_mode_context.mode_data.auto_mode.vibration_timer_start = now;
-            DEBUG_PRINT("MODES: Vibrazione rilevata in AUTO, reset timer\n");
+        case MODE_ORARIO:
+            if (action == ACTION_SEND_ALL) {
+                orario_state.last_send_time = now;
+                orario_state.sent_today = true;
+                Orion_Debug_Print("[MODES] Scheduled send completed\r\n");
+            }
             break;
 
-        case SYSTEM_MODE_IDLE:
-        case SYSTEM_MODE_ORARIO:
-            // Potenziale passaggio a modalità VIBRAZIONI o AUTO
-            DEBUG_PRINT("MODES: Vibrazione rilevata, valutazione cambio modalità\n");
-            // La logica specifica dipende dai requisiti
+        case MODE_VIBRAZIONI:
+            if (action == ACTION_SEND_ALL) {
+                /* Reset timer */
+                vibration_state.timer_90min_start = now;
+                Orion_Debug_Print("[MODES] Vibration send completed, timer reset\r\n");
+            }
+            break;
+
+        case MODE_AUTO:
+            if (action == ACTION_SEND_ALL) {
+                /* Incrementa contatore e gestisci logica 3 invii in 8 ore */
+                if (auto_state.send_count_8h == 0) {
+                    auto_state.first_send_time = now;
+                }
+                auto_state.send_count_8h++;
+                auto_state.timer_90min_start = now;
+
+                Orion_Debug_Print("[MODES] AUTO send %u/3 in window\r\n",
+                                  auto_state.send_count_8h);
+
+                if (auto_state.send_count_8h >= MODE_AUTO_MAX_SENDS) {
+                    /* 3 invii in 8 ore, blocca a ORARIO per 48h */
+                    Orion_Debug_Print("[MODES] 3 sends in 8h, locking to ORARIO for 48h\r\n");
+                    auto_state.locked_to_orario = true;
+                    auto_state.lock_until = now + TIMER_48_HOURS_MS;
+                    MODES_SetMode(MODE_ORARIO);
+                }
+            }
             break;
 
         default:
@@ -342,440 +477,357 @@ void MODES_ProcessVibrationEvent(float acceleration)
 }
 
 /**
- * @brief Processa posizione GPS
+ * @brief Ottiene buffer posizioni GPS
  */
-void MODES_ProcessGpsPosition(double latitude, double longitude, uint8_t fix)
+app_status_t MODES_GetGpsBuffer(gps_buffer_t *buffer)
 {
-    if (g_mode_context.current_mode != SYSTEM_MODE_VIAGGIO) {
-        return;
+    if (!buffer) {
+        return APP_INVALID_PARAM;
     }
 
-    ViaggioState_t *viaggio = &g_mode_context.mode_data.viaggio;
-    uint32_t now = HAL_GetTick();
-
-    // Verifica se è tempo di campionare
-    if ((now - viaggio->last_gps_sample_time) >= MODE_GPS_SAMPLE_INTERVAL_MS) {
-        // Aggiungi posizione al buffer
-        if (viaggio->gps_buffer.count < MODE_GPS_POSITIONS_TO_SEND) {
-            GpsPosition_t *pos = &viaggio->gps_buffer.positions[viaggio->gps_buffer.next_index];
-            pos->latitude = latitude;
-            pos->longitude = longitude;
-            pos->timestamp = now / 1000;  // Converti in secondi
-
-            viaggio->gps_buffer.next_index = (viaggio->gps_buffer.next_index + 1) % MODE_GPS_POSITIONS_TO_SEND;
-            if (viaggio->gps_buffer.count < MODE_GPS_POSITIONS_TO_SEND) {
-                viaggio->gps_buffer.count++;
-            }
-
-            DEBUG_PRINT("MODES: GPS salvato [%d/%d]: %.6f, %.6f\n",
-                       viaggio->gps_buffer.count, MODE_GPS_POSITIONS_TO_SEND,
-                       latitude, longitude);
-        }
-
-        // Verifica movimento
-        if (modes_check_gps_motion(latitude, longitude,
-                                   viaggio->last_latitude, viaggio->last_longitude)) {
-            viaggio->last_motion_time = now;
-            viaggio->motion_detected = true;
-        }
-
-        viaggio->last_latitude = latitude;
-        viaggio->last_longitude = longitude;
-        viaggio->last_gps_sample_time = now;
-
-        // Se buffer pieno, invia
-        if (viaggio->gps_buffer.count >= MODE_GPS_POSITIONS_TO_SEND) {
-            DEBUG_PRINT("MODES: Invio %d posizioni GPS\n", viaggio->gps_buffer.count);
-            COMM_SendGpsTrack(g_system_config.device_id, &viaggio->gps_buffer, NULL);
-            viaggio->gps_buffer.count = 0;
-            viaggio->gps_buffer.next_index = 0;
-        }
+    if (viaggio_state.buffer.count == 0) {
+        return APP_NOT_READY;
     }
 
-    // Verifica timeout no-motion
-    if ((now - viaggio->last_motion_time) > MODE_GPS_NO_MOTION_TIMEOUT_MS) {
-        DEBUG_PRINT("MODES: Nessun movimento per 20 minuti, passaggio a ORARIO\n");
-
-        // Invia posizioni rimanenti
-        if (viaggio->gps_buffer.count > 0) {
-            COMM_SendGpsTrack(g_system_config.device_id, &viaggio->gps_buffer, NULL);
-        }
-
-        // Passa a modalità ORARIO
-        MODES_SetMode(SYSTEM_MODE_ORARIO);
-    }
-}
-
-/**
- * @brief Imposta orario invio programmato
- */
-app_status_t MODES_SetScheduleTime(uint8_t hour, uint8_t minute)
-{
-    if (hour > 23 || minute > 59) {
-        return APP_ERROR_INVALID_PARAM;
-    }
-
-    g_mode_context.mode_data.orario.send_hour = hour;
-    g_mode_context.mode_data.orario.send_minute = minute;
-    g_mode_context.mode_data.orario.schedule_active = true;
-
-    DEBUG_PRINT("MODES: Orario invio impostato: %02d:%02d\n", hour, minute);
-
-    // TODO: Calcolare prossimo invio basato su RTC
-
+    /* Copia buffer */
+    memcpy(buffer, &viaggio_state.buffer, sizeof(gps_buffer_t));
     return APP_OK;
 }
 
 /**
- * @brief Forza invio immediato dati
+ * @brief Reset modalità a IDLE
  */
-app_status_t MODES_ForceSendData(bool include_image)
+void MODES_Reset(void)
 {
-	app_status_t status;
+    Orion_Debug_Print("[MODES] Reset to IDLE (QUIT command)\r\n");
 
-    if (include_image) {
-        status = modes_send_all_data(ALARM_FLAG_NONE);
-    } else {
-        status = modes_send_sensor_data(ALARM_FLAG_NONE);
-    }
+    /* Pulisci tutti i timer e stati */
+    exit_mode(current_mode);
 
-    if (status == APP_OK) {
-        g_mode_context.total_sends++;
-    }
+    /* Reset stati */
+    memset(&viaggio_state, 0, sizeof(viaggio_state));
+    memset(&vibration_state, 0, sizeof(vibration_state));
+    memset(&auto_state, 0, sizeof(auto_state));
+    orario_state.sent_today = false;
 
-    return status;
+    current_mode = MODE_IDLE;
+    current_alarm = ALARM_NONE;
 }
 
 /**
- * @brief Gestisce comando QUIT da debug
+ * @brief Ottiene nome modalità per debug
  */
-void MODES_HandleQuitCommand(void)
+const char* MODES_GetModeName(operation_mode_t mode)
 {
-    DEBUG_PRINT("MODES: Ricevuto comando QUIT, ritorno a IDLE\n");
-    MODES_SetMode(SYSTEM_MODE_IDLE);
+    switch (mode) {
+        case MODE_IDLE:       return "IDLE";
+        case MODE_VIAGGIO:    return "VIAGGIO";
+        case MODE_ORARIO:     return "ORARIO";
+        case MODE_VIBRAZIONI: return "VIBRAZIONI";
+        case MODE_AUTO:       return "AUTO";
+        default:              return "UNKNOWN";
+    }
 }
 
-/* Private functions ---------------------------------------------------------*/
+/**
+ * @brief Ottiene nome azione per debug
+ */
+const char* MODES_GetActionName(mode_action_t action)
+{
+    switch (action) {
+        case ACTION_NONE:              return "NONE";
+        case ACTION_SEND_SENSORS:      return "SEND_SENSORS";
+        case ACTION_SEND_IMAGE:        return "SEND_IMAGE";
+        case ACTION_SEND_GPS_TRACK:    return "SEND_GPS_TRACK";
+        case ACTION_SEND_ALL:          return "SEND_ALL";
+        case ACTION_POWER_ON_MODEM:    return "POWER_ON_MODEM";
+        case ACTION_POWER_OFF_MODEM:   return "POWER_OFF_MODEM";
+        case ACTION_START_GPS:         return "START_GPS";
+        case ACTION_STOP_GPS:          return "STOP_GPS";
+        case ACTION_ENTER_LOW_POWER:   return "ENTER_LOW_POWER";
+        default:                       return "UNKNOWN";
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Private functions - Processamento modalità                                */
+/* -------------------------------------------------------------------------- */
 
 /**
  * @brief Processa modalità IDLE
  */
-static void modes_process_idle(void)
+static mode_action_t process_idle(uint32_t tick_ms)
 {
-    // In IDLE non fa nulla, attende comandi dal menu
-    osDelay(100);
+    /* In IDLE non facciamo nulla, aspettiamo comandi dal menu */
+    (void)tick_ms;
+    return ACTION_NONE;
 }
 
 /**
  * @brief Processa modalità VIAGGIO
  */
-static void modes_process_viaggio(void)
+static mode_action_t process_viaggio(uint32_t tick_ms)
 {
-    // Il GPS viene processato da ProcessGpsPosition()
-    // Qui solo delay per non bloccare
-    osDelay(1000);
+    /* GPS viene gestito in HandleGpsData */
+    (void)tick_ms;
+    return ACTION_NONE;
 }
 
 /**
  * @brief Processa modalità ORARIO
  */
-static void modes_process_orario(void)
+static mode_action_t process_orario(uint32_t tick_ms)
 {
-    uint32_t now = HAL_GetTick();
-    OrarioState_t *orario = &g_mode_context.mode_data.orario;
+    /* TODO: Quando RTC sarà disponibile, usare ora reale */
+    /* Per ora simuliamo con tick */
+    uint32_t seconds_since_midnight = (tick_ms / 1000) % 86400;
+    uint8_t current_hour = (seconds_since_midnight / 3600) % 24;
+    uint8_t current_minute = (seconds_since_midnight / 60) % 60;
 
-    if (orario->schedule_active && now >= orario->next_send_time) {
-        DEBUG_PRINT("MODES: Invio programmato ORARIO\n");
+    /* Verifica se è ora di inviare */
+    if (!orario_state.sent_today &&
+        current_hour == orario_state.send_hour &&
+        current_minute >= orario_state.send_minute) {
 
-        // Esce temporaneamente dal low power per inviare
-        modes_exit_low_power_internal();
-
-        // Invia dati e immagine
-        modes_send_all_data(ALARM_FLAG_NONE);
-
-        // Programma prossimo invio (24 ore dopo)
-        orario->next_send_time = now + MODE_SCHEDULE_INTERVAL_MS;
-
-        // Rientra in low power
-        modes_enter_low_power_internal();
+        Orion_Debug_Print("[MODES] Scheduled time reached %02u:%02u\r\n",
+                          current_hour, current_minute);
+        return ACTION_SEND_ALL;
     }
 
-    osDelay(60000);  // Check ogni minuto
+    /* Reset flag giornaliero a mezzanotte */
+    if (current_hour == 0 && current_minute == 0) {
+        orario_state.sent_today = false;
+    }
+
+    return ACTION_NONE;
 }
 
 /**
  * @brief Processa modalità VIBRAZIONI
  */
-static void modes_process_vibrazioni(void)
+static mode_action_t process_vibration(uint32_t tick_ms)
 {
-    uint32_t now = HAL_GetTick();
-    VibrazioniState_t *vibr = &g_mode_context.mode_data.vibrazioni;
-
-    // Timer 90 minuti senza vibrazioni
-    if ((now - vibr->vibration_timer_start) >= MODE_VIBRATION_TIMEOUT_MS) {
-        DEBUG_PRINT("MODES: 90 minuti senza vibrazioni, invio dati\n");
-        modes_send_all_data(ALARM_FLAG_NONE);
-        vibr->vibration_timer_start = now;
+    /* Timer 90 minuti */
+    if (tick_ms - vibration_state.timer_90min_start >= TIMER_90_MIN_MS) {
+        Orion_Debug_Print("[MODES] 90min timer expired, sending all\r\n");
+        return ACTION_SEND_ALL;
     }
 
-    // Timer 48 ore
-    if ((now - vibr->no_vibration_timer_start) >= MODE_VIBRATION_48H_TIMEOUT_MS) {
-        DEBUG_PRINT("MODES: 48 ore scadute, passaggio a ORARIO\n");
-        modes_send_all_data(ALARM_FLAG_NONE);
-        MODES_SetMode(SYSTEM_MODE_ORARIO);
+    /* Timer 48 ore */
+    if (tick_ms - vibration_state.timer_48h_start >= TIMER_48_HOURS_MS) {
+        Orion_Debug_Print("[MODES] 48h timer expired, sending all and switching to ORARIO\r\n");
+        MODES_SetMode(MODE_ORARIO);
+        return ACTION_SEND_ALL;
     }
 
-    osDelay(1000);
+    return ACTION_NONE;
 }
 
 /**
  * @brief Processa modalità AUTO
  */
-static void modes_process_auto(void)
+static mode_action_t process_auto(uint32_t tick_ms)
 {
-    uint32_t now = HAL_GetTick();
-    AutoState_t *auto_mode = &g_mode_context.mode_data.auto_mode;
-
-    // Verifica lockout attivo
-    if (auto_mode->lockout_active && now >= auto_mode->lockout_end_time) {
-        auto_mode->lockout_active = false;
-        DEBUG_PRINT("MODES: Fine lockout 48 ore\n");
+    /* Verifica finestra 8 ore */
+    if (auto_state.send_count_8h > 0 &&
+        tick_ms - auto_state.first_send_time >= TIMER_8_HOURS_MS) {
+        /* Finestra 8 ore scaduta, reset contatore */
+        Orion_Debug_Print("[MODES] 8h window expired, reset counter\r\n");
+        auto_state.send_count_8h = 0;
     }
 
-    // Timer 90 minuti senza vibrazioni
-    if ((now - auto_mode->vibration_timer_start) >= MODE_VIBRATION_TIMEOUT_MS) {
-        DEBUG_PRINT("MODES: AUTO - 90 minuti senza vibrazioni, invio dati\n");
-        modes_send_all_data(ALARM_FLAG_NONE);
+    /* Timer 90 minuti */
+    if (tick_ms - auto_state.timer_90min_start >= TIMER_90_MIN_MS) {
+        Orion_Debug_Print("[MODES] AUTO 90min timer expired\r\n");
+        return ACTION_SEND_ALL;
+    }
 
-        auto_mode->last_send_time = now;
-        auto_mode->send_count++;
-        auto_mode->vibration_timer_start = now;
+    /* Timer 48 ore */
+    if (tick_ms - auto_state.timer_48h_start >= TIMER_48_HOURS_MS) {
+        if (auto_state.send_count_8h < MODE_AUTO_MAX_SENDS) {
+            /* Non ha fatto 3 invii in 8 ore */
+            Orion_Debug_Print("[MODES] 48h expired without 3 sends, switching to ORARIO\r\n");
+            MODES_SetMode(MODE_ORARIO);
+            return ACTION_SEND_ALL;
+        }
+    }
 
-        // Verifica 3 invii in 8 ore
-        if ((now - auto_mode->send_window_start) <= MODE_AUTO_SEND_WINDOW_MS) {
-            if (auto_mode->send_count >= MODE_AUTO_MAX_SENDS) {
-                DEBUG_PRINT("MODES: 3 invii in 8 ore, passaggio a ORARIO con lockout 48h\n");
-                auto_mode->lockout_active = true;
-                auto_mode->lockout_end_time = now + MODE_VIBRATION_48H_TIMEOUT_MS;
-                MODES_SetMode(SYSTEM_MODE_ORARIO);
-                return;
+    return ACTION_NONE;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Private functions - Gestione allarmi                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * @brief Verifica e gestisce allarmi
+ */
+static mode_action_t check_alarms(sensor_data_t *data)
+{
+    float tilt = calculate_tilt_angle(&data->accel);
+    float temp = data->temp.temperature_c;
+    mode_action_t action = ACTION_NONE;
+    alarm_type_t new_alarm = current_alarm;
+
+    /* Allarme inclinazione con isteresi */
+    if (current_alarm != ALARM_INCLINAZIONE_ON && tilt > TILT_THRESHOLD_HIGH) {
+        new_alarm = ALARM_INCLINAZIONE_ON;
+        Orion_Debug_Print("[MODES] ALARM: Tilt ON (%.1f°)\r\n", tilt);
+        action = ACTION_SEND_ALL;
+    }
+    else if (current_alarm == ALARM_INCLINAZIONE_ON && tilt < TILT_THRESHOLD_LOW) {
+        new_alarm = ALARM_INCLINAZIONE_OFF;
+        Orion_Debug_Print("[MODES] ALARM: Tilt OFF (%.1f°)\r\n", tilt);
+        action = ACTION_SEND_ALL;
+    }
+
+    /* Allarme temperatura con isteresi */
+    if (current_alarm != ALARM_TEMPERATURA_ON && temp > TEMP_THRESHOLD_HIGH) {
+        new_alarm = ALARM_TEMPERATURA_ON;
+        Orion_Debug_Print("[MODES] ALARM: Temperature ON (%.1f°C)\r\n", temp);
+        action = ACTION_SEND_ALL;
+    }
+    else if (current_alarm == ALARM_TEMPERATURA_ON && temp < TEMP_THRESHOLD_LOW) {
+        new_alarm = ALARM_TEMPERATURA_OFF;
+        Orion_Debug_Print("[MODES] ALARM: Temperature OFF (%.1f°C)\r\n", temp);
+        action = ACTION_SEND_ALL;
+    }
+
+    /* Se non ci sono più allarmi, resetta */
+    if (tilt < TILT_THRESHOLD_LOW && temp < TEMP_THRESHOLD_LOW) {
+        new_alarm = ALARM_NONE;
+    }
+
+    current_alarm = new_alarm;
+    return action;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Private functions - Utilità                                               */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * @brief Entra in una modalità
+ */
+static void enter_mode(operation_mode_t new_mode, uint32_t tick_ms)
+{
+    switch (new_mode) {
+        case MODE_IDLE:
+            modem_active = false;
+            gps_active = false;
+            break;
+
+        case MODE_VIAGGIO:
+            /* Reset stato viaggio */
+            memset(&viaggio_state, 0, sizeof(viaggio_state));
+            viaggio_state.last_gps_time = tick_ms;
+            modem_active = true;
+            gps_active = true;
+            break;
+
+        case MODE_ORARIO:
+            orario_state.sent_today = false;
+            modem_active = false;  /* Acceso solo per invio */
+            gps_active = false;
+            break;
+
+        case MODE_VIBRAZIONI:
+            vibration_state.timer_90min_start = tick_ms;
+            vibration_state.timer_48h_start = tick_ms;
+            vibration_state.last_vibration_time = tick_ms;
+            vibration_state.vibration_detected = false;
+            modem_active = false;  /* Acceso solo per invio */
+            gps_active = false;
+            break;
+
+        case MODE_AUTO:
+            auto_state.timer_90min_start = tick_ms;
+            auto_state.timer_48h_start = tick_ms;
+            /* Mantieni contatore se dentro finestra 8h */
+            if (tick_ms - auto_state.first_send_time >= TIMER_8_HOURS_MS) {
+                auto_state.send_count_8h = 0;
             }
-        } else {
-            // Reset finestra 8 ore
-            auto_mode->send_window_start = now;
-            auto_mode->send_count = 1;
-        }
-    }
-
-    // Timer 48 ore senza invii
-    if ((now - auto_mode->no_activity_timer_start) >= MODE_VIBRATION_48H_TIMEOUT_MS) {
-        if (auto_mode->send_count < MODE_AUTO_MAX_SENDS) {
-            DEBUG_PRINT("MODES: 48 ore senza 3 invii, passaggio a ORARIO\n");
-            MODES_SetMode(SYSTEM_MODE_ORARIO);
-        }
-    }
-
-    osDelay(1000);
-}
-
-/**
- * @brief Verifica movimento GPS
- */
-static bool modes_check_gps_motion(double lat1, double lon1, double lat2, double lon2)
-{
-    double dlat = fabs(lat1 - lat2);
-    double dlon = fabs(lon1 - lon2);
-
-    return (dlat > GPS_MOTION_THRESHOLD || dlon > GPS_MOTION_THRESHOLD);
-}
-
-/**
- * @brief Invia dati sensori
- */
-static app_status_t modes_send_sensor_data(alarm_type_t flag)
-{
-    SensorData_t sensor_data;
-    SensorReadings_t readings;
-    GnssData_t gnss;
-
-    // Leggi sensori
-    if (SENSORS_ReadAll(&readings) != SENSOR_OK) {
-        DEBUG_ERROR("MODES: Errore lettura sensori\n");
-        return APP_ERROR_HARDWARE;
-    }
-
-    // Leggi GPS
-    if (GNSS_GetPosition(&gnss) != GNSS_OK) {
-        // GPS potrebbe non avere fix, continua comunque
-        gnss.latitude = 0.0;
-        gnss.longitude = 0.0;
-        gnss.fix_status = 0;
-    }
-
-    // Prepara dati
-    strncpy(sensor_data.device_id, g_system_config.device_id, sizeof(sensor_data.device_id));
-    sensor_data.tilt_x = readings.tilt_x;
-    sensor_data.tilt_y = readings.tilt_y;
-    sensor_data.temperature = readings.temperature;
-    sensor_data.latitude = gnss.latitude;
-    sensor_data.longitude = gnss.longitude;
-    sensor_data.gps_fix = gnss.fix_status;
-    sensor_data.flag = flag;
-
-    // Invia
-    HttpResult_t result = COMM_SendSensorData(&sensor_data, NULL);
-
-    if (result == HTTP_RESULT_OK) {
-        DEBUG_PRINT("MODES: Dati sensori inviati con successo\n");
-        return APP_OK;
-    } else {
-        DEBUG_ERROR("MODES: Errore invio dati: %s\n", COMM_GetResultString(result));
-        return APP_ERROR_COMM;
+            modem_active = false;  /* Acceso solo per invio */
+            gps_active = false;
+            break;
     }
 }
 
 /**
- * @brief Invia immagine
+ * @brief Esce da una modalità
  */
-static app_status_t modes_send_image_data(void)
+static void exit_mode(operation_mode_t old_mode)
 {
-    uint8_t *image_buffer;
-    uint32_t image_size;
-
-    // Cattura immagine
-    if (CAMERA_CaptureImage(&image_buffer, &image_size) != CAMERA_OK) {
-        DEBUG_ERROR("MODES: Errore cattura immagine\n");
-        return APP_ERROR_HARDWARE;
-    }
-
-    // Invia
-    HttpResult_t result = COMM_SendImage(g_system_config.device_id,
-                                         image_buffer, image_size, NULL);
-
-    // Libera buffer
-    CAMERA_ReleaseBuffer(image_buffer);
-
-    if (result == HTTP_RESULT_OK) {
-        DEBUG_PRINT("MODES: Immagine inviata con successo\n");
-        return APP_OK;
-    } else {
-        DEBUG_ERROR("MODES: Errore invio immagine: %s\n", COMM_GetResultString(result));
-        return APP_ERROR_COMM;
+    switch (old_mode) {
+        case MODE_VIAGGIO:
+            /* Se ci sono posizioni nel buffer, dovremmo inviarle */
+            if (viaggio_state.buffer.count > 0) {
+                Orion_Debug_Print("[MODES] Exiting VIAGGIO with %u positions in buffer\r\n",
+                                  viaggio_state.buffer.count);
+            }
+            break;
+        default:
+            break;
     }
 }
 
 /**
- * @brief Invia tutti i dati (sensori + immagine)
+ * @brief Rileva vibrazioni dall'accelerometro
  */
-static app_status_t modes_send_all_data(AlarmFlag_t flag)
+static bool detect_vibration(const sensor_data_t *data)
 {
-	app_status_t status;
-
-    // Accendi modem se spento
-    if (!g_mode_context.modem_powered) {
-        MODEM_PowerOn();
-        g_mode_context.modem_powered = true;
-        osDelay(5000);  // Attendi inizializzazione
+    if (!has_sensor_data) {
+        return false;
     }
 
-    // Invia dati sensori
-    status = modes_send_sensor_data(flag);
-    if (status != APP_OK) {
-        DEBUG_ERROR("MODES: Fallito invio sensori\n");
+    /* Usa il flag vibration già calcolato dal driver sensori */
+    if (data->accel.vibration) {
+        return true;
     }
 
-    // Invia immagine
-    status = modes_send_image_data();
-    if (status != APP_OK) {
-        DEBUG_ERROR("MODES: Fallito invio immagine\n");
-    }
+    /* Calcolo alternativo basato su variazione */
+    float delta_x = fabsf(data->accel.x_g - last_sensors.accel.x_g);
+    float delta_y = fabsf(data->accel.y_g - last_sensors.accel.y_g);
+    float delta_z = fabsf(data->accel.z_g - last_sensors.accel.z_g);
 
-    g_mode_context.total_sends++;
-
-    // Spegni modem se in modalità low power
-    if (g_mode_context.low_power_enabled) {
-        MODEM_PowerOff();
-        g_mode_context.modem_powered = false;
-    }
-
-    return APP_OK;
+    /* Vibrazione se variazione supera soglia */
+    return (delta_x > VIBRATION_THRESHOLD ||
+            delta_y > VIBRATION_THRESHOLD ||
+            delta_z > VIBRATION_THRESHOLD);
 }
 
 /**
- * @brief Entra in modalità basso consumo
+ * @brief Calcola angolo di inclinazione dall'accelerometro
  */
-static void modes_enter_low_power_internal(void)
+static float calculate_tilt_angle(const accel_data_t *accel)
 {
-    DEBUG_PRINT("MODES: Entrata in basso consumo\n");
-
-    g_mode_context.low_power_enabled = true;
-
-    // Spegni modem
-    if (g_mode_context.modem_powered) {
-        MODEM_PowerOff();
-        g_mode_context.modem_powered = false;
+    /* Usa i valori di inclinazione già calcolati dal driver */
+    float max_tilt = fabsf(accel->tilt_x_deg);
+    if (fabsf(accel->tilt_y_deg) > max_tilt) {
+        max_tilt = fabsf(accel->tilt_y_deg);
     }
 
-    // Configura sensori per interrupt only
-    SENSORS_ConfigureForInterrupt();
-
-    // TODO: Configurare MCU per low power
+    return max_tilt;
 }
 
 /**
- * @brief Esce dalla modalità basso consumo
+ * @brief Calcola distanza tra due coordinate GPS (formula Haversine)
  */
-static void modes_exit_low_power_internal(void)
+static float gps_distance_meters(double lat1, double lon1, double lat2, double lon2)
 {
-    DEBUG_PRINT("MODES: Uscita da basso consumo\n");
+    double lat1_rad = DEG_TO_RAD2 * (lat1);
+    double lat2_rad = DEG_TO_RAD2 * (lat2);
+    double delta_lat = DEG_TO_RAD2 * (lat2 - lat1);
+    double delta_lon = DEG_TO_RAD2 *(lon2 - lon1);
 
-    g_mode_context.low_power_enabled = false;
+    /* Formula di Haversine */
+    double a = sin(delta_lat/2) * sin(delta_lat/2) +
+               cos(lat1_rad) * cos(lat2_rad) *
+               sin(delta_lon/2) * sin(delta_lon/2);
 
-    // Riattiva sensori
-    SENSORS_ConfigureNormal();
+    double c = 2 * atan2(sqrt(a), sqrt(1-a));
 
-    // Il modem viene acceso quando necessario
+    return (float)(EARTH_RADIUS_M * c);
 }
 
-/* Public utility functions --------------------------------------------------*/
-
-void MODES_EnterLowPower(void)
-{
-    modes_enter_low_power_internal();
-}
-
-void MODES_ExitLowPower(void)
-{
-    modes_exit_low_power_internal();
-}
-
-void MODES_ResetAllTimers(void)
-{
-    memset(&g_mode_context.mode_data, 0, sizeof(g_mode_context.mode_data));
-    DEBUG_PRINT("MODES: Tutti i timer resettati\n");
-}
-
-void MODES_GetAlarmState(AlarmState_t *state)
-{
-    if (state) {
-        memcpy(state, &g_mode_context.alarms, sizeof(AlarmState_t));
-    }
-}
-
-const ModeContext_t* MODES_GetContext(void)
-{
-    return &g_mode_context;
-}
-
-bool MODES_IsDataSendRequired(void)
-{
-    // Logica per determinare se è necessario un invio
-    return false;  // TODO: Implementare logica
-}
-
-void MODES_GetStatistics(uint32_t *mode_changes, uint32_t *total_sends, uint32_t *uptime_ms)
-{
-    if (mode_changes) *mode_changes = g_mode_context.mode_changes;
-    if (total_sends) *total_sends = g_mode_context.total_sends;
-    if (uptime_ms) *uptime_ms = HAL_GetTick() - g_system_start_time;
-}
+/* End of file ---------------------------------------------------------------*/

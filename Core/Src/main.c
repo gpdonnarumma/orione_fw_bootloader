@@ -77,15 +77,7 @@ TIM_HandleTypeDef htim15;
 
 osThreadId defaultTaskHandle;
 /* USER CODE BEGIN PV */
-// External handles needed by App modules
-extern app_state_t* g_app_state;
-extern system_config_t* g_system_config;
 
-// UART handles for Orione drivers
-OrionUART_t g_modem_uart;
-OrionUART_t g_camera_uart;
-OrionUART_t g_debug_uart;
-OrionI2C_t g_sensors_i2c;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -169,17 +161,17 @@ int main(void)
   MX_LPUART1_UART_Init();
   /* USER CODE BEGIN 2 */
 
-  // Initialize HAL wrappers for Orione drivers
-  Orion_UART_Init(&g_modem_uart, &huart5);
-  Orion_UART_Init(&g_camera_uart, &hlpuart1);
-  Orion_UART_Init(&g_debug_uart, &huart1);
-  Orion_I2C_Init(&g_sensors_i2c, &hi2c1);
-
   // Initialize Orione HAL (GPIO control)
-  Orion_HAL_Init();
+  if (Orion_HAL_Init() != HAL_OK) {
+      Debug_Printf("ERROR: Orion HAL Init failed\r\n");
+      Error_Handler();
+  }
 
   // Initialize application
-  App_Init();
+  if (APP_Init() != APP_OK) {
+      Debug_Printf("ERROR: App Init failed\r\n");
+      Error_Handler();
+  }
 
   Debug_Printf("\r\n=== ORIONE GPS TRACKER V2.0 ===\r\n");
   Debug_Printf("Sistema pronto\r\n");
@@ -208,8 +200,7 @@ int main(void)
   defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
-  // Create application tasks (done by App_CreateTasks internally)
-  App_CreateTasks();
+  /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
 
   /* Start scheduler */
@@ -931,13 +922,13 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_Init(MDM_PWRKEY_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
-  // Configure INT_1_XL as EXTI interrupt
+  // Configure INT_1_XL (PA0) as EXTI interrupt for accelerometer
   GPIO_InitStruct.Pin = INT_1_XL_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(INT_1_XL_GPIO_Port, &GPIO_InitStruct);
 
-  // Enable EXTI interrupt
+  // Enable EXTI0 interrupt
   HAL_NVIC_SetPriority(EXTI0_IRQn, 5, 0);
   HAL_NVIC_EnableIRQ(EXTI0_IRQn);
   /* USER CODE END MX_GPIO_Init_2 */
@@ -952,7 +943,7 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
     if (GPIO_Pin == INT_1_XL_Pin) {
         // Accelerometer interrupt - notify App layer
-        App_HandleSensorInterrupt();
+        APP_AccelInterruptHandler();
     }
 
     if (GPIO_Pin == CAM_VSINK_Pin) {
@@ -966,14 +957,11 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart == &huart1) {
-        // Debug UART - for menu
-    	MENU_UartRxCallback();
+        // Debug UART - gestito da menu
     } else if (huart == &huart5) {
-        // Modem UART
-        // Handled by modem driver
+        // Modem UART - gestito da driver modem
     } else if (huart == &hlpuart1) {
-        // Camera UART
-        // Handled by camera driver
+        // Camera UART - gestito da driver camera
     }
 }
 
@@ -982,8 +970,8 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
  */
 void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtc)
 {
-    // Notify App layer for scheduled transmission
-    App_HandleRtcAlarm();
+    // Scheduled transmission event
+    // TODO: Notify App layer when needed
 }
 
 /**
@@ -992,7 +980,7 @@ void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtc)
 void HAL_RTCEx_WakeUpTimerEventCallback(RTC_HandleTypeDef *hrtc)
 {
     // Periodic wakeup event
-    App_HandleRtcWakeup();
+    // TODO: Notify App layer when needed
 }
 
 /* USER CODE END 4 */
@@ -1010,8 +998,11 @@ void StartDefaultTask(void const * argument)
   /* Infinite loop */
   for(;;)
   {
-    // Default task - just keep alive
-    osDelay(1000);
+    // Run application main task
+    APP_Task();
+
+    // Small delay to prevent CPU hogging
+    osDelay(10);
   }
   /* USER CODE END 5 */
 }

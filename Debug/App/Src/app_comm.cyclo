@@ -1,0 +1,7 @@
+../App/Src/app_comm.c:48:14:COMM_Init	5
+../App/Src/app_comm.c:75:14:COMM_SendData	13
+../App/Src/app_comm.c:175:14:COMM_SendImage	7
+../App/Src/app_comm.c:228:14:COMM_SendGpsTrack	19
+../App/Src/app_comm.c:326:14:COMM_TestConnection	5
+../App/Src/app_comm.c:364:14:COMM_GetDeviceID	5
+../App/Src/app_comm.c:397:20:alarm_to_string	6

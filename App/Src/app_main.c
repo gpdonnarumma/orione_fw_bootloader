@@ -1,878 +1,513 @@
 /**
- * @file    app_main.c
- * @brief   Applicazione principale sistema ORIONE GPS Tracker
- * @version 1.0
- * @date    2024
- *
- * Modulo principale che gestisce l'inizializzazione del sistema,
- * la creazione dei task FreeRTOS e l'orchestrazione generale.
- */
+  ******************************************************************************
+  * @file           app_main.c
+  * @brief          Implementazione applicazione principale ORIONE GPS Tracker
+  * @author         ORIONE Team
+  * @version        1.0
+  * @date           2024
+  *
+  * @details        Coordinatore centrale che:
+  *                 - Inizializza tutti i driver e moduli
+  *                 - Gestisce il loop principale
+  *                 - Coordina menu, modalità operative e comunicazioni
+  *                 - Gestisce comando QUIT da debug
+  ******************************************************************************
+  */
 
-/* ==================================================================== */
-/*                              INCLUDES                               */
-/* ==================================================================== */
+/* -------------------------------------------------------------------------- */
+/* Includes                                                                   */
+/* -------------------------------------------------------------------------- */
 
 #include "app_main.h"
-#include "app_config.h"
-#include "app_types.h"
-#include "app_modes.h"
 #include "app_menu.h"
+#include "app_modes.h"
 #include "app_comm.h"
-
-// HAL Drivers
 #include "orione_hal.h"
 #include "orione_sensors.h"
 #include "orione_modem.h"
 #include "orione_gnss.h"
 #include "orione_camera.h"
-
-// FreeRTOS
-#include "FreeRTOS.h"
-#include "task.h"
-#include "queue.h"
-#include "semphr.h"
-#include "timers.h"
-
-// Standard C
+#include "main.h"
 #include <stdio.h>
 #include <string.h>
-#include <stdlib.h>
 
-/* ==================================================================== */
-/*                         VARIABILI GLOBALI                           */
-/* ==================================================================== */
+/* -------------------------------------------------------------------------- */
+/* Private defines                                                            */
+/* -------------------------------------------------------------------------- */
 
-// Stato globale applicazione
-static app_state_t g_app_state = {
-    .state = SYS_STATE_BOOT,
-    .mode = MODE_IDLE,
-    .active_alarm = ALARM_NONE,
-    .modem_ready = false,
-    .gps_ready = false,
-    .camera_ready = false,
-    .sensors_ready = false
-};
+#define APP_TASK_PERIOD_MS          100     // Periodo task principale
+#define QUIT_COMMAND                "QUIT"
+#define DEBUG_INPUT_BUFFER_SIZE     32
 
-// Configurazione sistema
-static system_config_t g_system_config;
+/* -------------------------------------------------------------------------- */
+/* External variables                                                         */
+/* -------------------------------------------------------------------------- */
 
-// Handle FreeRTOS
-static TaskHandle_t hMainTask = NULL;
-static TaskHandle_t hMenuTask = NULL;
-static TaskHandle_t hModesTask = NULL;
-static TaskHandle_t hSensorsTask = NULL;
-static TaskHandle_t hCommTask = NULL;
+/* Handle periferiche HAL (da main.c generato da CubeMX) */
+extern UART_HandleTypeDef huart1;   // Debug UART
+extern UART_HandleTypeDef huart2;   // Modem UART
+extern UART_HandleTypeDef hlpuart1; // Camera LPUART
+extern I2C_HandleTypeDef hi2c1;     // Sensori I2C
 
-static QueueHandle_t hEventQueue = NULL;
-static QueueHandle_t hDataQueue = NULL;
-static SemaphoreHandle_t hConfigMutex = NULL;
-static SemaphoreHandle_t hStateMutex = NULL;
-static TimerHandle_t hWatchdogTimer = NULL;
+/* -------------------------------------------------------------------------- */
+/* Global variables (usate da app_menu e altri moduli)                       */
+/* -------------------------------------------------------------------------- */
 
-// Contatori e statistiche
-static uint32_t g_boot_timestamp = 0;
-static uint32_t g_error_count = 0;
-static uint32_t g_last_transmission = 0;
+modem_handle_t g_modem_handle = {0};
+sensors_handle_t g_sensors_handle = {0};
+gnss_handle_t g_gnss_handle = {0};
+camera_handle_t g_camera_handle = {0};
+system_config_t g_system_config = {0};
 
-/* ==================================================================== */
-/*                         PROTOTIPI FUNZIONI                          */
-/* ==================================================================== */
+/* -------------------------------------------------------------------------- */
+/* Private variables                                                          */
+/* -------------------------------------------------------------------------- */
 
-// Task FreeRTOS
-static void MainTask(void *pvParameters);
-static void MenuTask(void *pvParameters);
-static void ModesTask(void *pvParameters);
-static void SensorsTask(void *pvParameters);
-static void CommTask(void *pvParameters);
+static app_state_t app_state = {0};
+static OrionUART_t debug_uart = {0};
+static OrionUART_t modem_uart = {0};
+static OrionI2C_t sensors_i2c = {0};
+static uint32_t last_task_tick = 0;
+static char debug_input_buffer[DEBUG_INPUT_BUFFER_SIZE] = {0};
+static volatile bool accel_interrupt_flag = false;
+static volatile bool temp_interrupt_flag = false;
 
-// Funzioni di inizializzazione
-static app_status_t App_InitHardware(void);
-static app_status_t App_InitPeripherals(void);
-static app_status_t App_InitRTOS(void);
-static app_status_t App_LoadConfiguration(void);
-static app_status_t App_SelfTest(void);
+/* -------------------------------------------------------------------------- */
+/* Private function prototypes                                                */
+/* -------------------------------------------------------------------------- */
 
-// Gestione eventi e allarmi
-static void App_ProcessEvent(system_event_t event);
-static void App_HandleAlarm(alarm_type_t alarm);
-static void App_CheckSystemHealth(void);
+static app_status_t init_hardware(void);
+static app_status_t init_drivers(void);
+static app_status_t init_modules(void);
+static void check_debug_input(void);
+static void handle_mode_actions(mode_action_t action);
+static void read_sensors_and_notify(void);
+static void send_data_and_image(alarm_type_t alarm);
 
-// Timer callbacks
-static void WatchdogTimerCallback(TimerHandle_t xTimer);
-
-// Utility
-static void App_PrintBanner(void);
-static void App_EnterLowPower(void);
-static void App_ExitLowPower(void);
-
-/* ==================================================================== */
-/*                     IMPLEMENTAZIONE FUNZIONI                        */
-/* ==================================================================== */
+/* -------------------------------------------------------------------------- */
+/* Public functions                                                           */
+/* -------------------------------------------------------------------------- */
 
 /**
- * @brief Inizializzazione applicazione principale
+ * @brief Inizializza l'applicazione completa
  */
-app_status_t App_Init(void)
+app_status_t APP_Init(void)
 {
-    app_status_t ret;
+    app_status_t status;
 
-    // Timestamp di boot
-    g_boot_timestamp = HAL_GetTick();
+    /* Inizializza stato */
+    memset(&app_state, 0, sizeof(app_state_t));
+    app_state.state = SYS_STATE_INIT;
+    app_state.mode = MODE_IDLE;
+    app_state.active_alarm = ALARM_NONE;
 
-    // Banner di avvio
-    App_PrintBanner();
+    /* Delay iniziale per stabilizzazione */
+    HAL_Delay(100);
 
-    DEBUG_PRINT("\r\n[APP] Inizializzazione sistema ORIONE...\r\n");
-
-    // 1. Inizializzazione hardware di base
-    ret = App_InitHardware();
-    if (ret != APP_OK) {
-        DEBUG_PRINT("[APP] ERRORE: Inizializzazione hardware fallita!\r\n");
-        return ret;
+    /* Inizializza hardware (UART, I2C wrappers) */
+    status = init_hardware();
+    if (status != APP_OK) {
+        app_state.state = SYS_STATE_ERROR;
+        return status;
     }
 
-    // 2. Caricamento configurazione
-    ret = App_LoadConfiguration();
-    if (ret != APP_OK) {
-        DEBUG_PRINT("[APP] WARNING: Configurazione default caricata\r\n");
-        App_LoadDefaultConfig();
+    /* Inizializza driver periferiche */
+    status = init_drivers();
+    if (status != APP_OK) {
+        app_state.state = SYS_STATE_ERROR;
+        return status;
     }
 
-    // 3. Inizializzazione periferiche
-    ret = App_InitPeripherals();
-    if (ret != APP_OK) {
-        DEBUG_PRINT("[APP] WARNING: Alcune periferiche non disponibili\r\n");
+    /* Inizializza moduli applicativi */
+    status = init_modules();
+    if (status != APP_OK) {
+        app_state.state = SYS_STATE_ERROR;
+        return status;
     }
 
-    // 4. Self-test se abilitato
-    if (g_system_config.debug_enabled) {
-        ret = App_SelfTest();
-        if (ret != APP_OK) {
-            DEBUG_PRINT("[APP] WARNING: Self-test parzialmente fallito\r\n");
-        }
-    }
+    /* Sistema pronto */
+    app_state.state = SYS_STATE_IDLE;
+    app_state.stats.boot_time = HAL_GetTick();
 
-    // 5. Inizializzazione RTOS
-    ret = App_InitRTOS();
-    if (ret != APP_OK) {
-        DEBUG_PRINT("[APP] ERRORE: Inizializzazione RTOS fallita!\r\n");
-        return ret;
-    }
-
-    g_app_state.state = SYS_STATE_INIT;
-    DEBUG_PRINT("[APP] Inizializzazione completata\r\n");
+    /* Mostra banner e menu iniziale */
+    Orion_UART_Send(&debug_uart, (uint8_t*)"\r\n\r\n", 4);
+    Orion_UART_SendString(&debug_uart, "================================\r\n");
+    Orion_UART_SendString(&debug_uart, "  ORIONE GPS TRACKER v1.0\r\n");
+    Orion_UART_SendString(&debug_uart, "================================\r\n");
+    Orion_UART_SendString(&debug_uart, "Sistema inizializzato.\r\n");
 
     return APP_OK;
 }
 
 /**
- * @brief Avvio applicazione e scheduler FreeRTOS
+ * @brief Task principale dell'applicazione
  */
-void App_Start(void)
+void APP_Task(void)
 {
-    DEBUG_PRINT("[APP] Avvio scheduler FreeRTOS...\r\n");
+    uint32_t current_tick = HAL_GetTick();
 
-    // Avvio scheduler - non ritorna mai
-    vTaskStartScheduler();
+    /* Esegui task a intervalli regolari */
+    if (current_tick - last_task_tick < APP_TASK_PERIOD_MS) {
+        return;
+    }
+    last_task_tick = current_tick;
 
-    // Se arriviamo qui c'è un problema
-    DEBUG_PRINT("[APP] ERRORE CRITICO: Scheduler terminato!\r\n");
-    Error_Handler();
+    /* 1. Controlla comando QUIT da debug */
+    check_debug_input();
+
+    /* 2. Gestisci menu se attivo */
+    if (MENU_IsActive()) {
+        MENU_Task();
+        return;  // Se menu attivo, non processa modalità
+    }
+
+    /* 3. Processa modalità operative */
+    mode_action_t action = MODES_Process(current_tick);
+
+    /* 4. Gestisci azioni richieste dalle modalità */
+    if (action != ACTION_NONE) {
+        handle_mode_actions(action);
+    }
+
+    /* 5. Gestisci interrupt sensori se segnalati */
+    if (accel_interrupt_flag) {
+        accel_interrupt_flag = false;
+        read_sensors_and_notify();
+    }
+
+    if (temp_interrupt_flag) {
+        temp_interrupt_flag = false;
+        read_sensors_and_notify();
+    }
+
+    /* Aggiorna statistiche */
+    app_state.stats.uptime_s = (HAL_GetTick() - app_state.stats.boot_time) / 1000;
+    app_state.mode = MODES_GetCurrentMode();
 }
 
 /**
- * @brief Inizializzazione hardware di base
+ * @brief Ottiene stato globale dell'applicazione
  */
-static app_status_t App_InitHardware(void)
+app_status_t APP_GetState(app_state_t *state)
 {
-    DEBUG_PRINT("[APP] Inizializzazione hardware...\r\n");
+    if (!state) {
+        return APP_INVALID_PARAM;
+    }
 
-    // LED di debug
-    HAL_GPIO_WritePin(LED_RED_PORT, LED_RED_PIN, GPIO_PIN_SET);
-
-    // Abilitazione alimentazione sensori MEMS
-    HAL_GPIO_WritePin(VMEMS_EN_PORT, VMEMS_EN_PIN, GPIO_PIN_SET);
-    HAL_Delay(POWER_ON_DELAY_MS);
-
-    // Reset iniziale periferiche
-    HAL_GPIO_WritePin(MDM_PON_PORT, MDM_PON_PIN, GPIO_PIN_RESET);
-    HAL_GPIO_WritePin(CAM_PON_PORT, CAM_PON_PIN, GPIO_PIN_RESET);
-
+    memcpy(state, &app_state, sizeof(app_state_t));
     return APP_OK;
 }
 
 /**
- * @brief Inizializzazione periferiche
+ * @brief Handler interrupt accelerometro
  */
-static app_status_t App_InitPeripherals(void)
+void APP_AccelInterruptHandler(void)
 {
-    int ret;
+    /* Segnala evento per elaborazione nel task principale */
+    accel_interrupt_flag = true;
+}
 
-    DEBUG_PRINT("[APP] Inizializzazione periferiche...\r\n");
+/**
+ * @brief Handler interrupt temperatura
+ */
+void APP_TempInterruptHandler(void)
+{
+    /* Segnala evento per elaborazione nel task principale */
+    temp_interrupt_flag = true;
+}
 
-    // 1. Inizializzazione HAL wrapper
-    ret = Orion_HAL_Init();
-    if (ret != ORIONE_OK) {
-        DEBUG_PRINT("[APP] Errore init HAL wrapper\r\n");
+/* -------------------------------------------------------------------------- */
+/* Private functions                                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * @brief Inizializza wrapper hardware (UART, I2C)
+ */
+static app_status_t init_hardware(void)
+{
+    HAL_StatusTypeDef hal_status;
+
+    /* Inizializza UART debug */
+    hal_status = Orion_UART_Init(&debug_uart, &huart1);
+    if (hal_status != HAL_OK) {
         return APP_ERROR;
     }
 
-    // 2. Inizializzazione sensori
-    DEBUG_PRINT("[APP] Init sensori...\r\n");
-    ret = orione_sensors_init();
-    if (ret == ORIONE_OK) {
-        g_app_state.sensors_ready = true;
-        DEBUG_PRINT("[APP] Sensori OK\r\n");
-    } else {
-        DEBUG_PRINT("[APP] Sensori non disponibili\r\n");
+    /* Inizializza UART modem */
+    hal_status = Orion_UART_Init(&modem_uart, &huart2);
+    if (hal_status != HAL_OK) {
+        return APP_ERROR;
     }
 
-    // 3. Inizializzazione modem (solo se non in low power)
-    if (!g_system_config.low_power_enabled) {
-        DEBUG_PRINT("[APP] Init modem...\r\n");
-        ret = orione_modem_init();
-        if (ret == ORIONE_OK) {
-            // Configurazione modem
-            modem_config_t modem_cfg = {
-
-                .sim_pin = g_system_config.modem.sim_pin,
-                .apn = g_system_config.modem.apn,
-                //.apn_user = g_system_config.modem.apn_user,
-                //.password = g_system_config.modem.apn_pass
-            };
-
-            ret = orione_modem_configure(&modem_cfg);
-            if (ret == ORIONE_OK) {
-                g_app_state.modem_ready = true;
-
-                // Ottieni IMEI
-                char imei[32];
-                if (orione_modem_get_imei(imei, sizeof(imei)) == ORIONE_OK) {
-                    strcpy(g_system_config.modem.device_id, imei);
-                    DEBUG_PRINT("[APP] Modem OK - IMEI: %s\r\n", imei);
-                }
-            }
-        } else {
-            DEBUG_PRINT("[APP] Modem non disponibile\r\n");
-        }
-    }
-
-    // 4. Inizializzazione GNSS (se modem pronto)
-    if (g_app_state.modem_ready) {
-        DEBUG_PRINT("[APP] Init GNSS...\r\n");
-        ret = orione_gnss_init();
-        if (ret == ORIONE_OK) {
-            // Configurazione GNSS multi-costellazione
-            gnss_config_t gnss_cfg = {
-                .mode = GNSS_MODE_GPS_ONLY | GNSS_MODE_GPS_GLONASS | GNSS_MODE_GPS_BEIDOU,
-                .update_rate_ms = 1000,  // 1 Hz
-                .min_satellites = GPS_MIN_SATELLITES,
-                .max_hdop = GPS_MIN_HDOP
-            };
-
-            ret = orione_gnss_configure(&gnss_cfg);
-            if (ret == ORIONE_OK) {
-                g_app_state.gps_ready = true;
-                DEBUG_PRINT("[APP] GNSS OK\r\n");
-            }
-        } else {
-            DEBUG_PRINT("[APP] GNSS non disponibile\r\n");
-        }
-    }
-
-    // 5. Inizializzazione camera (opzionale)
-    DEBUG_PRINT("[APP] Init camera...\r\n");
-    ret = camera_init();
-    if (ret == ORIONE_OK) {
-        g_app_state.camera_ready = true;
-        DEBUG_PRINT("[APP] Camera OK\r\n");
-    } else {
-        DEBUG_PRINT("[APP] Camera non disponibile\r\n");
+    /* Inizializza I2C sensori */
+    hal_status = Orion_I2C_Init(&sensors_i2c, &hi2c1);
+    if (hal_status != HAL_OK) {
+        return APP_ERROR;
     }
 
     return APP_OK;
 }
 
 /**
- * @brief Inizializzazione RTOS
+ * @brief Inizializza driver periferiche
  */
-static app_status_t App_InitRTOS(void)
+static app_status_t init_drivers(void)
 {
-    DEBUG_PRINT("[APP] Creazione oggetti RTOS...\r\n");
+    /* Inizializza sensori MEMS */
+    if (Sensors_Init(&g_sensors_handle, &sensors_i2c) != SENSORS_OK) {
+        return APP_ERROR;
+    }
+    app_state.sensors_ready = true;
 
-    // Creazione mutex
-    hConfigMutex = xSemaphoreCreateMutex();
-    hStateMutex = xSemaphoreCreateMutex();
+    /* Configura soglie temperatura per allarmi (50°C) */
+    Sensors_SetTemperatureThresholds(&g_sensors_handle, 50.0f, -40.0f);
 
-    if (hConfigMutex == NULL || hStateMutex == NULL) {
-        return APP_NO_MEMORY;
+    /* Inizializza modem */
+    if (Modem_Init(&g_modem_handle, &modem_uart) != MODEM_OK) {
+        return APP_ERROR;
     }
 
-    // Creazione code
-    hEventQueue = xQueueCreate(EVENT_QUEUE_SIZE, sizeof(system_event_t));
-    hDataQueue = xQueueCreate(DATA_QUEUE_SIZE, sizeof(sensor_data_t));
+    /* Accende e inizializza modem (può richiedere tempo) */
+    if (Modem_PowerOn(&g_modem_handle) != MODEM_OK) {
+        return APP_ERROR;
+    }
+    app_state.modem_ready = (Modem_GetState(&g_modem_handle) >= MODEM_STATE_READY);
 
-    if (hEventQueue == NULL || hDataQueue == NULL) {
-        return APP_NO_MEMORY;
+    /* Inizializza GNSS (usa il modem) */
+    if (GNSS_Init(&g_gnss_handle, &g_modem_handle) != GNSS_OK) {
+        return APP_ERROR;
+    }
+    app_state.gps_ready = false;  // GPS non ancora acceso
+
+    /* Inizializza camera */
+    if (camera_init(&g_camera_handle) != CAMERA_OK) {
+        app_state.camera_ready = false;  // Camera opzionale
+    } else {
+        app_state.camera_ready = true;
     }
 
-    // Creazione timer watchdog
-    hWatchdogTimer = xTimerCreate("Watchdog",
-                                  pdMS_TO_TICKS(30000),  // 30 secondi
-                                  pdTRUE,                // Auto-reload
-                                  NULL,
-                                  WatchdogTimerCallback);
-
-    // Creazione task principale
-    if (xTaskCreate(MainTask, "Main",
-                    TASK_MAIN_STACK, NULL,
-                    TASK_PRIO_MAIN, &hMainTask) != pdPASS) {
-        return APP_NO_MEMORY;
-    }
-
-    // Creazione task menu/CLI
-    if (xTaskCreate(MenuTask, "Menu",
-                    TASK_MENU_STACK, NULL,
-                    TASK_PRIO_MENU, &hMenuTask) != pdPASS) {
-        return APP_NO_MEMORY;
-    }
-
-    // Creazione task gestione modalità
-    if (xTaskCreate(ModesTask, "Modes",
-                    TASK_MODES_STACK, NULL,
-                    TASK_PRIO_MODES, &hModesTask) != pdPASS) {
-        return APP_NO_MEMORY;
-    }
-
-    // Creazione task sensori
-    if (xTaskCreate(SensorsTask, "Sensors",
-                    TASK_SENSORS_STACK, NULL,
-                    TASK_PRIO_SENSORS, &hSensorsTask) != pdPASS) {
-        return APP_NO_MEMORY;
-    }
-
-    // Creazione task comunicazioni
-    if (xTaskCreate(CommTask, "Comm",
-                    TASK_COMM_STACK, NULL,
-                    TASK_PRIO_COMM, &hCommTask) != pdPASS) {
-        return APP_NO_MEMORY;
-    }
-
-    DEBUG_PRINT("[APP] Task RTOS creati\r\n");
     return APP_OK;
 }
 
 /**
- * @brief Task principale di coordinamento
+ * @brief Inizializza moduli applicativi
  */
-static void MainTask(void *pvParameters)
+static app_status_t init_modules(void)
 {
-    system_event_t event;
-    TickType_t last_health_check = 0;
-
-    DEBUG_PRINT("[MAIN] Task avviato\r\n");
-
-    // Avvio timer watchdog
-    xTimerStart(hWatchdogTimer, 0);
-
-    // Transizione a stato IDLE
-    g_app_state.state = SYS_STATE_IDLE;
-
-    // Notifica menu task
-    event = EVENT_MENU_COMMAND;
-    xQueueSend(hEventQueue, &event, 0);
-
-    while (1) {
-        // Attendi eventi con timeout
-        if (xQueueReceive(hEventQueue, &event, pdMS_TO_TICKS(1000)) == pdTRUE) {
-            App_ProcessEvent(event);
-        }
-
-        // Health check periodico
-        if (xTaskGetTickCount() - last_health_check > pdMS_TO_TICKS(10000)) {
-            App_CheckSystemHealth();
-            last_health_check = xTaskGetTickCount();
-        }
-
-        // Gestione LED di stato
-        if (g_app_state.state == SYS_STATE_OPERATIONAL) {
-            HAL_GPIO_TogglePin(LED_RED_PORT, LED_RED_PIN);
-        }
-
-        // Reset watchdog
-        xTimerReset(hWatchdogTimer, 0);
+    /* Inizializza modulo menu */
+    if (MENU_Init() != APP_OK) {
+        return APP_ERROR;
     }
+
+    /* Inizializza modulo modalità operative */
+    if (MODES_Init() != APP_OK) {
+        return APP_ERROR;
+    }
+
+    /* Inizializza modulo comunicazioni */
+    if (COMM_Init(&g_modem_handle) != APP_OK) {
+        return APP_ERROR;
+    }
+
+    /* Configura orario default per modalità ORARIO */
+    MODES_SetSchedule(DEFAULT_SEND_HOUR, DEFAULT_SEND_MINUTE);
+
+    return APP_OK;
 }
 
 /**
- * @brief Task gestione menu CLI
+ * @brief Controlla input da debug UART per comando QUIT
  */
-static void MenuTask(void *pvParameters)
+static void check_debug_input(void)
 {
-    DEBUG_PRINT("[MENU] Task avviato\r\n");
-
-    while (1) {
-        // Gestione menu implementata in app_menu.c
-        Menu_Process();
-        vTaskDelay(pdMS_TO_TICKS(100));
+    if (!Orion_UART_DataAvailable(&debug_uart)) {
+        return;
     }
-}
 
-/**
- * @brief Task gestione modalità operative
- */
-static void ModesTask(void *pvParameters)
-{
-    DEBUG_PRINT("[MODES] Task avviato\r\n");
+    /* Leggi caratteri disponibili */
+    uint8_t ch;
+    static uint8_t input_index = 0;
 
-    while (1) {
-        // Gestione modalità implementata in app_modes.c
-        Modes_Process(g_app_state.mode, &g_app_state.mode_ctx);
-        vTaskDelay(pdMS_TO_TICKS(100));
-    }
-}
+    while (Orion_UART_DataAvailable(&debug_uart)) {
+        if (HAL_UART_Receive(debug_uart.huart, &ch, 1, 10) == HAL_OK) {
+            if (ch == '\r' || ch == '\n') {
+                if (input_index > 0) {
+                    debug_input_buffer[input_index] = '\0';
 
-/**
- * @brief Task lettura sensori
- */
-static void SensorsTask(void *pvParameters)
-{
-    sensor_data_t sensor_data;
-    TickType_t last_read = 0;
-    const TickType_t period = pdMS_TO_TICKS(1000); // 1 Hz
+                    /* Controlla se è comando QUIT */
+                    if (strcmp(debug_input_buffer, QUIT_COMMAND) == 0) {
+                        MENU_HandleQuit();
+                    }
 
-    DEBUG_PRINT("[SENSORS] Task avviato\r\n");
-
-    while (1) {
-        // Attendi periodo campionamento
-        vTaskDelayUntil(&last_read, period);
-
-        if (!g_app_state.sensors_ready) {
-            continue;
-        }
-
-        // Lettura sensori
-        memset(&sensor_data, 0, sizeof(sensor_data));
-        sensor_data.timestamp = HAL_GetTick();
-
-        // Lettura accelerometro/inclinazione
-        accel_data_t accel;
-        if (orione_sensors_read_accel(&accel) == ORIONE_OK) {
-            sensor_data.accel.x_g = accel.x_g;
-            sensor_data.accel.y_g = accel.y_g;
-            sensor_data.accel.z_g = accel.z_g;
-            sensor_data.accel.tilt_x_deg = accel.tilt_x_deg;
-            sensor_data.accel.tilt_y_deg = accel.tilt_y_deg;
-            sensor_data.accel.vibration = (accel.magnitude_g > VIBRATION_THRESHOLD);
-
-            // Controllo soglia inclinazione
-            if (ABS(accel.tilt_x_deg) > TILT_THRESHOLD_HIGH ||
-                ABS(accel.tilt_y_deg) > TILT_THRESHOLD_HIGH) {
-                if (g_app_state.active_alarm != ALARM_INCLINAZIONE_ON) {
-                    App_HandleAlarm(ALARM_INCLINAZIONE_ON);
+                    input_index = 0;
                 }
-            } else if (ABS(accel.tilt_x_deg) < TILT_THRESHOLD_LOW &&
-                      ABS(accel.tilt_y_deg) < TILT_THRESHOLD_LOW) {
-                if (g_app_state.active_alarm == ALARM_INCLINAZIONE_ON) {
-                    App_HandleAlarm(ALARM_INCLINAZIONE_OFF);
-                }
+            } else if (input_index < DEBUG_INPUT_BUFFER_SIZE - 1) {
+                debug_input_buffer[input_index++] = (char)ch;
             }
         }
-
-        // Lettura temperatura
-        float temp;
-        if (orione_sensors_read_temp(&temp) == ORIONE_OK) {
-            sensor_data.temp.temperature_c = temp;
-
-            // Controllo soglia temperatura
-            if (temp > TEMP_THRESHOLD_HIGH) {
-                if (g_app_state.active_alarm != ALARM_TEMPERATURA_ON) {
-                    App_HandleAlarm(ALARM_TEMPERATURA_ON);
-                }
-            } else if (temp < TEMP_THRESHOLD_LOW) {
-                if (g_app_state.active_alarm == ALARM_TEMPERATURA_ON) {
-                    App_HandleAlarm(ALARM_TEMPERATURA_OFF);
-                }
-            }
-        }
-
-        sensor_data.valid = true;
-
-        // Aggiorna stato globale
-        xSemaphoreTake(hStateMutex, portMAX_DELAY);
-        memcpy(&g_app_state.last_sensors, &sensor_data, sizeof(sensor_data));
-        xSemaphoreGive(hStateMutex);
-
-        // Invia ai task interessati
-        xQueueSend(hDataQueue, &sensor_data, 0);
     }
 }
 
 /**
- * @brief Task gestione comunicazioni
+ * @brief Gestisce azioni richieste dalle modalità operative
  */
-static void CommTask(void *pvParameters)
+static void handle_mode_actions(mode_action_t action)
 {
-    system_event_t event;
+    switch (action) {
 
-    DEBUG_PRINT("[COMM] Task avviato\r\n");
-
-    while (1) {
-        // Attendi richiesta trasmissione
-        if (xQueueReceive(hEventQueue, &event, portMAX_DELAY) == pdTRUE) {
-            if (event == EVENT_TRANSMISSION_REQUEST) {
-                // Gestione comunicazioni implementata in app_comm.c
-                if (Comm_SendTelemetry(&g_app_state) == APP_OK) {
-                    g_app_state.stats.transmissions_ok++;
-                    g_last_transmission = HAL_GetTick();
+        case ACTION_SEND_SENSORS:
+            /* Leggi sensori e invia */
+            read_sensors_and_notify();
+            {
+                app_status_t result = COMM_SendData(&g_modem_handle,
+                                                    &app_state.last_sensors,
+                                                    app_state.last_gps.valid ? &app_state.last_gps : NULL,
+                                                    app_state.active_alarm);
+                if (result == APP_OK) {
+                    app_state.stats.transmissions_ok++;
                 } else {
-                    g_app_state.stats.transmissions_fail++;
+                    app_state.stats.transmissions_fail++;
+                }
+                MODES_ActionComplete(ACTION_SEND_SENSORS, (result == APP_OK));
+            }
+            break;
+
+        case ACTION_SEND_IMAGE:
+            /* Cattura e invia immagine */
+            if (app_state.camera_ready) {
+                if (camera_capture(&g_camera_handle) == CAMERA_OK) {
+                    uint8_t *img_data;
+                    uint32_t img_size;
+                    camera_get_last_image(&g_camera_handle, &img_data, &img_size);
+
+                    app_status_t result = COMM_SendImage(&g_modem_handle, img_data, img_size);
+                    MODES_ActionComplete(ACTION_SEND_IMAGE, (result == APP_OK));
+                } else {
+                    MODES_ActionComplete(ACTION_SEND_IMAGE, false);
+                }
+            } else {
+                MODES_ActionComplete(ACTION_SEND_IMAGE, false);
+            }
+            break;
+
+        case ACTION_SEND_ALL:
+            /* Invia sia dati che immagine */
+            send_data_and_image(app_state.active_alarm);
+            MODES_ActionComplete(ACTION_SEND_ALL, true);
+            break;
+
+        case ACTION_SEND_GPS_TRACK:
+            /* Invia tracciato GPS (modalità VIAGGIO) */
+            {
+                gps_buffer_t gps_buffer;
+                if (MODES_GetGpsBuffer(&gps_buffer) == APP_OK) {
+                    app_status_t result = COMM_SendGpsTrack(&g_modem_handle, &gps_buffer);
+                    MODES_ActionComplete(ACTION_SEND_GPS_TRACK, (result == APP_OK));
+                } else {
+                    MODES_ActionComplete(ACTION_SEND_GPS_TRACK, false);
                 }
             }
-        }
-    }
-}
-
-/**
- * @brief Gestione eventi sistema
- */
-static void App_ProcessEvent(system_event_t event)
-{
-    switch (event) {
-        case EVENT_MODE_CHANGE:
-            DEBUG_PRINT("[APP] Cambio modalità: %d\r\n", g_app_state.mode);
-            g_app_state.stats.mode_changes++;
             break;
 
-        case EVENT_ALARM_TRIGGERED:
-            DEBUG_PRINT("[APP] Allarme attivato: %d\r\n", g_app_state.active_alarm);
-            g_app_state.stats.alarms_triggered++;
-            break;
-
-        case EVENT_GPS_FIX_ACQUIRED:
-            DEBUG_PRINT("[APP] GPS fix acquisito\r\n");
-            g_app_state.gps_ready = true;
-            break;
-
-        case EVENT_GPS_FIX_LOST:
-            DEBUG_PRINT("[APP] GPS fix perso\r\n");
-            g_app_state.gps_ready = false;
-            break;
-
-        case EVENT_LOW_BATTERY:
-            DEBUG_PRINT("[APP] WARNING: Batteria bassa!\r\n");
-            // Attiva modalità low power
-            if (g_system_config.low_power_enabled) {
-                App_EnterLowPower();
+        case ACTION_POWER_ON_MODEM:
+            /* Accende modem se spento */
+            if (Modem_GetState(&g_modem_handle) == MODEM_STATE_OFF) {
+                Modem_PowerOn(&g_modem_handle);
             }
+            app_state.modem_ready = (Modem_GetState(&g_modem_handle) >= MODEM_STATE_READY);
+            MODES_ActionComplete(ACTION_POWER_ON_MODEM, app_state.modem_ready);
             break;
 
-        case EVENT_ERROR:
-            DEBUG_PRINT("[APP] ERRORE sistema!\r\n");
-            g_error_count++;
-            if (g_error_count > 10) {
-                // Reset sistema dopo troppi errori
-                NVIC_SystemReset();
+        case ACTION_POWER_OFF_MODEM:
+            /* Spegne modem */
+            if (Modem_GetState(&g_modem_handle) != MODEM_STATE_OFF) {
+                Modem_PowerOff(&g_modem_handle);
             }
+            app_state.modem_ready = false;
+            MODES_ActionComplete(ACTION_POWER_OFF_MODEM, true);
             break;
 
+        case ACTION_START_GPS:
+            /* Accende GPS */
+            if (!app_state.gps_ready) {
+                if (GNSS_PowerOn(&g_gnss_handle) == GNSS_OK) {
+                    app_state.gps_ready = true;
+                }
+            }
+            MODES_ActionComplete(ACTION_START_GPS, app_state.gps_ready);
+            break;
+
+        case ACTION_STOP_GPS:
+            /* Spegne GPS */
+            if (app_state.gps_ready) {
+                GNSS_PowerOff(&g_gnss_handle);
+                app_state.gps_ready = false;
+            }
+            MODES_ActionComplete(ACTION_STOP_GPS, true);
+            break;
+
+        case ACTION_ENTER_LOW_POWER:
+            /* TODO: Implementare low power mode */
+            MODES_ActionComplete(ACTION_ENTER_LOW_POWER, false);
+            break;
+
+        case ACTION_NONE:
         default:
             break;
     }
 }
 
 /**
- * @brief Gestione allarmi
+ * @brief Legge sensori e notifica al sistema modalità
  */
-static void App_HandleAlarm(alarm_type_t alarm)
+static void read_sensors_and_notify(void)
 {
-    system_event_t event;
+    sensors_tilt_data_t tilt;
+    sensors_temp_data_t temp;
 
-    g_app_state.active_alarm = alarm;
-
-    switch (alarm) {
-        case ALARM_INCLINAZIONE_ON:
-            DEBUG_PRINT("[ALARM] Inclinazione rilevata!\r\n");
-            // Passa in modalità VIAGGIO
-            g_app_state.mode = MODE_VIAGGIO;
-            event = EVENT_MODE_CHANGE;
-            xQueueSend(hEventQueue, &event, 0);
-            // Richiedi trasmissione immediata
-            event = EVENT_TRANSMISSION_REQUEST;
-            xQueueSend(hEventQueue, &event, 0);
-            break;
-
-        case ALARM_INCLINAZIONE_OFF:
-            DEBUG_PRINT("[ALARM] Inclinazione rientrata\r\n");
-            break;
-
-        case ALARM_TEMPERATURA_ON:
-            DEBUG_PRINT("[ALARM] Temperatura alta rilevata!\r\n");
-            // Richiedi trasmissione immediata
-            event = EVENT_TRANSMISSION_REQUEST;
-            xQueueSend(hEventQueue, &event, 0);
-            break;
-
-        case ALARM_TEMPERATURA_OFF:
-            DEBUG_PRINT("[ALARM] Temperatura rientrata\r\n");
-            break;
-
-        default:
-            break;
+    /* Leggi inclinazione */
+    if (Sensors_ReadTilt(&g_sensors_handle, &tilt) == SENSORS_OK) {
+        app_state.last_sensors.accel.tilt_x_deg = tilt.tilt_x_deg;
+        app_state.last_sensors.accel.tilt_y_deg = tilt.tilt_y_deg;
+        app_state.last_sensors.valid = true;
+        app_state.last_sensors.timestamp = HAL_GetTick();
     }
 
-    event = EVENT_ALARM_TRIGGERED;
-    xQueueSend(hEventQueue, &event, 0);
+    /* Leggi temperatura */
+    if (Sensors_ReadTemperature(&g_sensors_handle, &temp) == SENSORS_OK) {
+        app_state.last_sensors.temp.temperature_c = temp.temperature_c;
+        app_state.last_sensors.temp.alarm_active = temp.over_threshold;
+    }
+
+    /* Notifica al sistema modalità */
+    MODES_HandleSensorData(&app_state.last_sensors);
 }
 
 /**
- * @brief Controllo salute sistema
+ * @brief Invia dati sensori E immagine
  */
-static void App_CheckSystemHealth(void)
+static void send_data_and_image(alarm_type_t alarm)
 {
-    static uint32_t check_count = 0;
-    check_count++;
-
-    // Calcola uptime
-    g_app_state.stats.uptime_s = (HAL_GetTick() - g_boot_timestamp) / 1000;
-
-    // Controlla stato modem
-    if (g_app_state.modem_ready) {
-        orione_modem_status_t status;
-        if (orione_modem_get_status(&status) != ORIONE_OK) {
-            DEBUG_PRINT("[HEALTH] WARNING: Modem non risponde\r\n");
-            g_app_state.modem_ready = false;
-        }
-    }
-
-    // Controlla memoria disponibile
-    size_t free_heap = xPortGetFreeHeapSize();
-    if (free_heap < 1024) {
-        DEBUG_PRINT("[HEALTH] WARNING: Heap bassa: %d bytes\r\n", free_heap);
-    }
-
-    // Report periodico
-    if ((check_count % 60) == 0) {  // Ogni 10 minuti
-        DEBUG_PRINT("[HEALTH] Uptime: %lu s, TX OK: %lu, TX Fail: %lu, Heap: %d\r\n",
-                   g_app_state.stats.uptime_s,
-                   g_app_state.stats.transmissions_ok,
-                   g_app_state.stats.transmissions_fail,
-                   free_heap);
-    }
-}
-
-/**
- * @brief Caricamento configurazione da flash
- */
-static app_status_t App_LoadConfiguration(void)
-{
-    // TODO: Implementare lettura da flash
-    // Per ora usa configurazione di default
-    return App_LoadDefaultConfig();
-}
-
-/**
- * @brief Carica configurazione di default
- */
-app_status_t App_LoadDefaultConfig(void)
-{
-    memset(&g_system_config, 0, sizeof(g_system_config));
-
-    // Modem config
-    strcpy(g_system_config.modem.sim_pin, SIM_PIN);
-    strcpy(g_system_config.modem.apn, APN_DEFAULT);
-    strcpy(g_system_config.modem.apn_user, APN_USER);
-    strcpy(g_system_config.modem.apn_pass, APN_PASS);
-
-    // Schedule config
-    g_system_config.schedule.send_hour = DEFAULT_SEND_HOUR;
-    g_system_config.schedule.send_minute = DEFAULT_SEND_MINUTE;
-    g_system_config.schedule.enabled = false;
-
-    // System config
-    g_system_config.default_mode = MODE_IDLE;
-    g_system_config.debug_enabled = DEBUG_ENABLED;
-    g_system_config.low_power_enabled = false;
-
-    return APP_OK;
-}
-
-/**
- * @brief Self-test sistema
- */
-static app_status_t App_SelfTest(void)
-{
-    DEBUG_PRINT("\r\n[TEST] Avvio self-test...\r\n");
-
-    uint8_t test_pass = 0;
-    uint8_t test_total = 4;
-
-    // Test 1: Sensori
-    DEBUG_PRINT("[TEST] 1. Sensori: ");
-    if (g_app_state.sensors_ready) {
-        accel_data_t accel;
-        float temp;
-        if (orione_sensors_read_accel(&accel) == ORIONE_OK &&
-            orione_sensors_read_temp(&temp) == ORIONE_OK) {
-            DEBUG_PRINT("OK (T=%.1f°C, Tilt X=%.1f°, Y=%.1f°)\r\n",
-                       temp, accel.tilt_x_deg, accel.tilt_y_deg);
-            test_pass++;
-        } else {
-            DEBUG_PRINT("FAIL\r\n");
-        }
+    /* Invia dati sensori */
+    app_status_t result = COMM_SendData(&g_modem_handle,
+                                        &app_state.last_sensors,
+                                        app_state.last_gps.valid ? &app_state.last_gps : NULL,
+                                        alarm);
+    if (result == APP_OK) {
+        app_state.stats.transmissions_ok++;
     } else {
-        DEBUG_PRINT("NON DISPONIBILI\r\n");
+        app_state.stats.transmissions_fail++;
     }
 
-    // Test 2: Modem
-    DEBUG_PRINT("[TEST] 2. Modem: ");
-    if (g_app_state.modem_ready) {
-        orione_modem_status_t status;
-        if (orione_modem_get_status(&status) == ORIONE_OK) {
-            DEBUG_PRINT("OK (CSQ=%d, Rete=%s)\r\n",
-                       status.signal_quality,
-                       status.network_registered ? "SI" : "NO");
-            test_pass++;
-        } else {
-            DEBUG_PRINT("FAIL\r\n");
-        }
-    } else {
-        DEBUG_PRINT("NON DISPONIBILE\r\n");
-    }
-
-    // Test 3: GPS
-    DEBUG_PRINT("[TEST] 3. GPS: ");
-    if (g_app_state.gps_ready) {
-        gnss_data_t gps;
-        if (gnss_get_position(&gps) == ORIONE_OK) {
-            DEBUG_PRINT("OK (Sat=%d, HDOP=%.1f)\r\n",
-                       gps.gps_satellites, gps.dop);
-            test_pass++;
-        } else {
-            DEBUG_PRINT("NO FIX\r\n");
-        }
-    } else {
-        DEBUG_PRINT("NON DISPONIBILE\r\n");
-    }
-
-    // Test 4: Camera
-    DEBUG_PRINT("[TEST] 4. Camera: ");
-    if (g_app_state.camera_ready) {
-    	camera_image_info_t info;
-        if (orione_camera_get_info(&info) == ORIONE_OK) {
-            DEBUG_PRINT("OK (%d x %d)\r\n",info.width, info.height);
-            test_pass++;
-        } else {
-            DEBUG_PRINT("FAIL\r\n");
-        }
-    } else {
-        DEBUG_PRINT("NON DISPONIBILE\r\n");
-    }
-
-    DEBUG_PRINT("[TEST] Risultato: %d/%d test superati\r\n\r\n",
-               test_pass, test_total);
-
-    return (test_pass > 0) ? APP_OK : APP_ERROR;
-}
-
-/**
- * @brief Entra in modalità low power
- */
-static void App_EnterLowPower(void)
-{
-    DEBUG_PRINT("[PWR] Entrata in low power mode\r\n");
-
-    // Spegni modem
-    if (g_app_state.modem_ready) {
-        orione_modem_power_off();
-        g_app_state.modem_ready = false;
-    }
-
-    // Spegni camera
-    if (g_app_state.camera_ready) {
-        orione_camera_power_off();
-        g_app_state.camera_ready = false;
-    }
-
-    // Configura wake-up su interrupt sensori
-    orione_sensors_enable_interrupt(true);
-
-    g_app_state.state = SYS_STATE_LOW_POWER;
-}
-
-/**
- * @brief Esce dalla modalità low power
- */
-static void App_ExitLowPower(void)
-{
-    DEBUG_PRINT("[PWR] Uscita da low power mode\r\n");
-
-    g_app_state.state = SYS_STATE_OPERATIONAL;
-
-    // Riaccendi modem se necessario
-    if (!g_app_state.modem_ready && !g_system_config.low_power_enabled) {
-        if (modem_power_on() == ORIONE_OK) {
-            g_app_state.modem_ready = true;
+    /* Invia immagine se camera disponibile */
+    if (app_state.camera_ready) {
+        if (camera_capture(&g_camera_handle) == CAMERA_OK) {
+            uint8_t *img_data;
+            uint32_t img_size;
+            camera_get_last_image(&g_camera_handle, &img_data, &img_size);
+            COMM_SendImage(&g_modem_handle, img_data, img_size);
         }
     }
 }
 
-/**
- * @brief Callback timer watchdog
- */
-static void WatchdogTimerCallback(TimerHandle_t xTimer)
-{
-    static uint32_t wdt_count = 0;
-    wdt_count++;
-
-    // Dopo 3 timeout consecutivi, reset
-    if (wdt_count > 3) {
-        DEBUG_PRINT("[WDT] TIMEOUT! Reset sistema...\r\n");
-        NVIC_SystemReset();
-    }
-}
-
-/**
- * @brief Stampa banner di avvio
- */
-static void App_PrintBanner(void)
-{
-    printf("\r\n");
-    printf("=====================================\r\n");
-    printf("       ORIONE GPS TRACKER V02       \r\n");
-    printf("=====================================\r\n");
-    printf("Firmware: %s\r\n", FIRMWARE_VERSION);
-    printf("Build:    %s %s\r\n", __DATE__, __TIME__);
-    printf("=====================================\r\n");
-}
-
-/**
- * @brief Ottieni stato applicazione
- */
-app_state_t* App_GetState(void)
-{
-    return &g_app_state;
-}
-
-/**
- * @brief Ottieni configurazione sistema
- */
-system_config_t* App_GetConfig(void)
-{
-    return &g_system_config;
-}
-
-/**
- * @brief Error handler
- */
-void Error_Handler(void)
-{
-    __disable_irq();
-
-    // LED rosso fisso
-    HAL_GPIO_WritePin(LED_RED_PORT, LED_RED_PIN, GPIO_PIN_SET);
-
-    while (1) {
-        // Loop infinito
-    }
-}
+/* End of file ---------------------------------------------------------------*/

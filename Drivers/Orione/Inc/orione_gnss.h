@@ -23,6 +23,7 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
+#include <math.h>
 #include "orione_hal.h"
 #include "orione_modem.h"
 
@@ -37,6 +38,14 @@ extern "C" {
 /* Soglie movimento */
 #define GNSS_MOVEMENT_THRESHOLD_M   10.0f  /* Soglia movimento in metri */
 #define GNSS_EARTH_RADIUS_M         6371000.0f /* Raggio terrestre per calcoli */
+
+#ifndef M_PI
+    #define M_PI 3.14159265358979323846
+#endif
+
+#define DEG_TO_RAD2             (M_PI / 180.0)
+#define RAD_TO_DEG              (180.0 / M_PI)
+
 
 /* Exported types ------------------------------------------------------------*/
 
