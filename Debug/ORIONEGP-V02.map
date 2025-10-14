@@ -1743,7 +1743,7 @@ Discarded input sections
  .text.camera_get_state
                 0x00000000       0x22 ./Drivers/Orione/Src/orione_camera.o
  .text.camera_get_image_info
-                0x00000000       0x50 ./Drivers/Orione/Src/orione_camera.o
+                0x00000000       0x4e ./Drivers/Orione/Src/orione_camera.o
  .text.camera_set_strobe
                 0x00000000       0x6c ./Drivers/Orione/Src/orione_camera.o
  .text.camera_show_config
@@ -8283,142 +8283,143 @@ LOAD C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.ext
  .text.receive_jpeg_image
                 0x08005754      0x10c ./Drivers/Orione/Src/orione_camera.o
  .text.camera_init
-                0x08005860       0x84 ./Drivers/Orione/Src/orione_camera.o
+                0x08005860       0x80 ./Drivers/Orione/Src/orione_camera.o
                 0x08005860                camera_init
  .text.camera_capture
-                0x080058e4       0xd4 ./Drivers/Orione/Src/orione_camera.o
-                0x080058e4                camera_capture
+                0x080058e0       0xd4 ./Drivers/Orione/Src/orione_camera.o
+                0x080058e0                camera_capture
  .text.camera_get_last_image
-                0x080059b8       0x60 ./Drivers/Orione/Src/orione_camera.o
-                0x080059b8                camera_get_last_image
+                0x080059b4       0x60 ./Drivers/Orione/Src/orione_camera.o
+                0x080059b4                camera_get_last_image
  .text.camera_verify_jpeg
-                0x08005a18       0x80 ./Drivers/Orione/Src/orione_camera.o
-                0x08005a18                camera_verify_jpeg
+                0x08005a14       0x80 ./Drivers/Orione/Src/orione_camera.o
+                0x08005a14                camera_verify_jpeg
  .text.send_gps_command
-                0x08005a98       0x5c ./Drivers/Orione/Src/orione_gnss.o
+                0x08005a94       0x5c ./Drivers/Orione/Src/orione_gnss.o
  .text.parse_gps_info
-                0x08005af4      0x14c ./Drivers/Orione/Src/orione_gnss.o
+                0x08005af0      0x14c ./Drivers/Orione/Src/orione_gnss.o
  .text.string_to_coordinate
-                0x08005c40       0xdc ./Drivers/Orione/Src/orione_gnss.o
+                0x08005c3c       0xdc ./Drivers/Orione/Src/orione_gnss.o
  .text.GNSS_Init
-                0x08005d1c       0x82 ./Drivers/Orione/Src/orione_gnss.o
-                0x08005d1c                GNSS_Init
- *fill*         0x08005d9e        0x2 
+                0x08005d18       0x82 ./Drivers/Orione/Src/orione_gnss.o
+                0x08005d18                GNSS_Init
+ *fill*         0x08005d9a        0x2 
  .text.GNSS_PowerOn
-                0x08005da0       0xdc ./Drivers/Orione/Src/orione_gnss.o
-                0x08005da0                GNSS_PowerOn
+                0x08005d9c       0xdc ./Drivers/Orione/Src/orione_gnss.o
+                0x08005d9c                GNSS_PowerOn
  .text.GNSS_PowerOff
-                0x08005e7c       0xb4 ./Drivers/Orione/Src/orione_gnss.o
-                0x08005e7c                GNSS_PowerOff
+                0x08005e78       0xb4 ./Drivers/Orione/Src/orione_gnss.o
+                0x08005e78                GNSS_PowerOff
  .text.GNSS_GetPosition
-                0x08005f30      0x16c ./Drivers/Orione/Src/orione_gnss.o
-                0x08005f30                GNSS_GetPosition
+                0x08005f2c      0x16c ./Drivers/Orione/Src/orione_gnss.o
+                0x08005f2c                GNSS_GetPosition
  .text.Orion_HAL_Init
-                0x0800609c       0x58 ./Drivers/Orione/Src/orione_hal.o
-                0x0800609c                Orion_HAL_Init
+                0x08006098       0x58 ./Drivers/Orione/Src/orione_hal.o
+                0x08006098                Orion_HAL_Init
  .text.Orion_GPIO_Init
-                0x080060f4       0x68 ./Drivers/Orione/Src/orione_hal.o
-                0x080060f4                Orion_GPIO_Init
+                0x080060f0       0x68 ./Drivers/Orione/Src/orione_hal.o
+                0x080060f0                Orion_GPIO_Init
  .text.Orion_GPIO_ConfigureModem
-                0x0800615c       0xb4 ./Drivers/Orione/Src/orione_hal.o
+                0x08006158       0xb4 ./Drivers/Orione/Src/orione_hal.o
  .text.Orion_GPIO_ConfigureSensorsPower
-                0x08006210       0x44 ./Drivers/Orione/Src/orione_hal.o
+                0x0800620c       0x44 ./Drivers/Orione/Src/orione_hal.o
  .text.Orion_GPIO_ConfigureCamera
-                0x08006254       0x80 ./Drivers/Orione/Src/orione_hal.o
+                0x08006250       0x80 ./Drivers/Orione/Src/orione_hal.o
  .text.Orion_UART_Init
-                0x080062d4       0x50 ./Drivers/Orione/Src/orione_hal.o
-                0x080062d4                Orion_UART_Init
+                0x080062d0       0x50 ./Drivers/Orione/Src/orione_hal.o
+                0x080062d0                Orion_UART_Init
  .text.Orion_UART_Send
-                0x08006324       0x46 ./Drivers/Orione/Src/orione_hal.o
-                0x08006324                Orion_UART_Send
+                0x08006320       0x46 ./Drivers/Orione/Src/orione_hal.o
+                0x08006320                Orion_UART_Send
  .text.Orion_UART_SendString
-                0x0800636a       0x38 ./Drivers/Orione/Src/orione_hal.o
-                0x0800636a                Orion_UART_SendString
+                0x08006366       0x38 ./Drivers/Orione/Src/orione_hal.o
+                0x08006366                Orion_UART_SendString
  .text.Orion_UART_Receive
-                0x080063a2       0x46 ./Drivers/Orione/Src/orione_hal.o
-                0x080063a2                Orion_UART_Receive
+                0x0800639e       0x46 ./Drivers/Orione/Src/orione_hal.o
+                0x0800639e                Orion_UART_Receive
  .text.Orion_UART_ReceiveLine
-                0x080063e8       0xa4 ./Drivers/Orione/Src/orione_hal.o
-                0x080063e8                Orion_UART_ReceiveLine
+                0x080063e4       0xa4 ./Drivers/Orione/Src/orione_hal.o
+                0x080063e4                Orion_UART_ReceiveLine
  .text.Orion_UART_Clear
-                0x0800648c       0x34 ./Drivers/Orione/Src/orione_hal.o
-                0x0800648c                Orion_UART_Clear
+                0x08006488       0x34 ./Drivers/Orione/Src/orione_hal.o
+                0x08006488                Orion_UART_Clear
  .text.Orion_UART_DataAvailable
-                0x080064c0       0x3c ./Drivers/Orione/Src/orione_hal.o
-                0x080064c0                Orion_UART_DataAvailable
+                0x080064bc       0x3c ./Drivers/Orione/Src/orione_hal.o
+                0x080064bc                Orion_UART_DataAvailable
  .text.Orion_I2C_Init
-                0x080064fc       0x3a ./Drivers/Orione/Src/orione_hal.o
-                0x080064fc                Orion_I2C_Init
+                0x080064f8       0x3a ./Drivers/Orione/Src/orione_hal.o
+                0x080064f8                Orion_I2C_Init
  .text.Orion_I2C_Write
-                0x08006536       0x58 ./Drivers/Orione/Src/orione_hal.o
-                0x08006536                Orion_I2C_Write
+                0x08006532       0x58 ./Drivers/Orione/Src/orione_hal.o
+                0x08006532                Orion_I2C_Write
  .text.Orion_I2C_Read
-                0x0800658e       0x58 ./Drivers/Orione/Src/orione_hal.o
-                0x0800658e                Orion_I2C_Read
+                0x0800658a       0x58 ./Drivers/Orione/Src/orione_hal.o
+                0x0800658a                Orion_I2C_Read
  .text.Orion_I2C_WriteByte
-                0x080065e6       0x34 ./Drivers/Orione/Src/orione_hal.o
-                0x080065e6                Orion_I2C_WriteByte
+                0x080065e2       0x34 ./Drivers/Orione/Src/orione_hal.o
+                0x080065e2                Orion_I2C_WriteByte
  .text.Orion_I2C_ReadByte
-                0x0800661a       0x2c ./Drivers/Orione/Src/orione_hal.o
-                0x0800661a                Orion_I2C_ReadByte
+                0x08006616       0x2c ./Drivers/Orione/Src/orione_hal.o
+                0x08006616                Orion_I2C_ReadByte
  .text.Orion_Delay_ms
-                0x08006646       0x16 ./Drivers/Orione/Src/orione_hal.o
-                0x08006646                Orion_Delay_ms
+                0x08006642       0x16 ./Drivers/Orione/Src/orione_hal.o
+                0x08006642                Orion_Delay_ms
  .text.Orion_GetTick
-                0x0800665c        0xe ./Drivers/Orione/Src/orione_hal.o
-                0x0800665c                Orion_GetTick
+                0x08006658        0xe ./Drivers/Orione/Src/orione_hal.o
+                0x08006658                Orion_GetTick
  .text.Orion_GetElapsedTime
-                0x0800666a       0x1a ./Drivers/Orione/Src/orione_hal.o
-                0x0800666a                Orion_GetElapsedTime
+                0x08006666       0x1a ./Drivers/Orione/Src/orione_hal.o
+                0x08006666                Orion_GetElapsedTime
  .text.Orion_Debug_Print
-                0x08006684       0x60 ./Drivers/Orione/Src/orione_hal.o
-                0x08006684                Orion_Debug_Print
+                0x08006680       0x60 ./Drivers/Orione/Src/orione_hal.o
+                0x08006680                Orion_Debug_Print
  .text.send_at_command
-                0x080066e4      0x158 ./Drivers/Orione/Src/orione_modem.o
+                0x080066e0      0x158 ./Drivers/Orione/Src/orione_modem.o
  .text.wait_for_response
-                0x0800683c       0x9a ./Drivers/Orione/Src/orione_modem.o
- *fill*         0x080068d6        0x2 
+                0x08006838       0x9a ./Drivers/Orione/Src/orione_modem.o
+ *fill*         0x080068d2        0x2 
  .text.check_sim_status
-                0x080068d8      0x168 ./Drivers/Orione/Src/orione_modem.o
+                0x080068d4      0x168 ./Drivers/Orione/Src/orione_modem.o
  .text.Modem_Init
-                0x08006a40       0x64 ./Drivers/Orione/Src/orione_modem.o
-                0x08006a40                Modem_Init
+                0x08006a3c       0x64 ./Drivers/Orione/Src/orione_modem.o
+                0x08006a3c                Modem_Init
  .text.Modem_PowerOn
-                0x08006aa4      0x17c ./Drivers/Orione/Src/orione_modem.o
-                0x08006aa4                Modem_PowerOn
+                0x08006aa0      0x17c ./Drivers/Orione/Src/orione_modem.o
+                0x08006aa0                Modem_PowerOn
  .text.Modem_PowerOff
-                0x08006c20       0x90 ./Drivers/Orione/Src/orione_modem.o
-                0x08006c20                Modem_PowerOff
+                0x08006c1c       0x90 ./Drivers/Orione/Src/orione_modem.o
+                0x08006c1c                Modem_PowerOff
  .text.Modem_GetState
-                0x08006cb0       0x22 ./Drivers/Orione/Src/orione_modem.o
-                0x08006cb0                Modem_GetState
+                0x08006cac       0x22 ./Drivers/Orione/Src/orione_modem.o
+                0x08006cac                Modem_GetState
  .text.Modem_SetAPN
-                0x08006cd2       0x60 ./Drivers/Orione/Src/orione_modem.o
-                0x08006cd2                Modem_SetAPN
- *fill*         0x08006d32        0x2 
+                0x08006cce       0x60 ./Drivers/Orione/Src/orione_modem.o
+                0x08006cce                Modem_SetAPN
+ *fill*         0x08006d2e        0x2 
  .text.Modem_DisconnectNetwork
-                0x08006d34       0x68 ./Drivers/Orione/Src/orione_modem.o
-                0x08006d34                Modem_DisconnectNetwork
+                0x08006d30       0x68 ./Drivers/Orione/Src/orione_modem.o
+                0x08006d30                Modem_DisconnectNetwork
  .text.Modem_HTTPPost
-                0x08006d9c      0x31c ./Drivers/Orione/Src/orione_modem.o
-                0x08006d9c                Modem_HTTPPost
+                0x08006d98      0x31c ./Drivers/Orione/Src/orione_modem.o
+                0x08006d98                Modem_HTTPPost
  .text.Modem_SendATCommand
-                0x080070b8       0x6c ./Drivers/Orione/Src/orione_modem.o
-                0x080070b8                Modem_SendATCommand
+                0x080070b4       0x6c ./Drivers/Orione/Src/orione_modem.o
+                0x080070b4                Modem_SendATCommand
  .text.Modem_GetIMEI
-                0x08007124       0x32 ./Drivers/Orione/Src/orione_modem.o
-                0x08007124                Modem_GetIMEI
+                0x08007120       0x32 ./Drivers/Orione/Src/orione_modem.o
+                0x08007120                Modem_GetIMEI
  .text.iis2dh_init
-                0x08007156       0x86 ./Drivers/Orione/Src/orione_sensors.o
+                0x08007152       0x86 ./Drivers/Orione/Src/orione_sensors.o
  .text.iis2dh_read_raw
-                0x080071dc       0x82 ./Drivers/Orione/Src/orione_sensors.o
+                0x080071d8       0x82 ./Drivers/Orione/Src/orione_sensors.o
  .text.stts22h_init
-                0x0800725e       0x66 ./Drivers/Orione/Src/orione_sensors.o
+                0x0800725a       0x66 ./Drivers/Orione/Src/orione_sensors.o
  .text.stts22h_read_raw
-                0x080072c4       0xee ./Drivers/Orione/Src/orione_sensors.o
- *fill*         0x080073b2        0x2 
+                0x080072c0       0xee ./Drivers/Orione/Src/orione_sensors.o
+ *fill*         0x080073ae        0x2 
  .text.stts22h_set_thresholds
-                0x080073b4       0x9c ./Drivers/Orione/Src/orione_sensors.o
+                0x080073b0       0x9c ./Drivers/Orione/Src/orione_sensors.o
+ *fill*         0x0800744c        0x4 
  .text.calculate_tilt
                 0x08007450       0xf0 ./Drivers/Orione/Src/orione_sensors.o
  .text.Sensors_Init
@@ -9493,7 +9494,7 @@ LOAD C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.ext
  .igot.plt      0x200001d8        0x0 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7e-m+fp/hard/crtbegin.o
                 0x200001d8                        . = ALIGN (0x4)
 
-.bss            0x200001d8    0x3c9f0 load address 0x080187a0
+.bss            0x200001d8    0x129f0 load address 0x080187a0
                 0x200001d8                        _sbss = .
                 0x200001d8                        __bss_start__ = _sbss
  *(.bss)
@@ -9517,214 +9518,214 @@ LOAD C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.ext
                 0x20000a28      0x3a0 ./App/Src/app_main.o
                 0x20000a28                g_gnss_handle
  .bss.g_camera_handle
-                0x20000dc8    0x323a8 ./App/Src/app_main.o
+                0x20000dc8     0x83a8 ./App/Src/app_main.o
                 0x20000dc8                g_camera_handle
  .bss.g_system_config
-                0x20033170       0xb0 ./App/Src/app_main.o
-                0x20033170                g_system_config
+                0x20009170       0xb0 ./App/Src/app_main.o
+                0x20009170                g_system_config
  .bss.app_state
-                0x20033220      0x2e8 ./App/Src/app_main.o
+                0x20009220      0x2e8 ./App/Src/app_main.o
  .bss.debug_uart
-                0x20033508      0x10c ./App/Src/app_main.o
+                0x20009508      0x10c ./App/Src/app_main.o
  .bss.modem_uart
-                0x20033614      0x10c ./App/Src/app_main.o
+                0x20009614      0x10c ./App/Src/app_main.o
  .bss.sensors_i2c
-                0x20033720        0xc ./App/Src/app_main.o
+                0x20009720        0xc ./App/Src/app_main.o
  .bss.last_task_tick
-                0x2003372c        0x4 ./App/Src/app_main.o
+                0x2000972c        0x4 ./App/Src/app_main.o
  .bss.debug_input_buffer
-                0x20033730       0x20 ./App/Src/app_main.o
+                0x20009730       0x20 ./App/Src/app_main.o
  .bss.accel_interrupt_flag
-                0x20033750        0x1 ./App/Src/app_main.o
+                0x20009750        0x1 ./App/Src/app_main.o
  .bss.temp_interrupt_flag
-                0x20033751        0x1 ./App/Src/app_main.o
+                0x20009751        0x1 ./App/Src/app_main.o
  .bss.input_index.0
-                0x20033752        0x1 ./App/Src/app_main.o
- *fill*         0x20033753        0x1 
- .bss.menu_ctx  0x20033754       0xd4 ./App/Src/app_menu.o
+                0x20009752        0x1 ./App/Src/app_main.o
+ *fill*         0x20009753        0x1 
+ .bss.menu_ctx  0x20009754       0xd4 ./App/Src/app_menu.o
  .bss.debug_uart
-                0x20033828      0x10c ./App/Src/app_menu.o
+                0x20009828      0x10c ./App/Src/app_menu.o
  .bss.current_mode
-                0x20033934        0x1 ./App/Src/app_modes.o
+                0x20009934        0x1 ./App/Src/app_modes.o
  .bss.current_alarm
-                0x20033935        0x1 ./App/Src/app_modes.o
- *fill*         0x20033936        0x2 
+                0x20009935        0x1 ./App/Src/app_modes.o
+ *fill*         0x20009936        0x2 
  .bss.viaggio_state
-                0x20033938      0x288 ./App/Src/app_modes.o
+                0x20009938      0x288 ./App/Src/app_modes.o
  .bss.orario_state
-                0x20033bc0        0xc ./App/Src/app_modes.o
+                0x20009bc0        0xc ./App/Src/app_modes.o
  .bss.vibration_state
-                0x20033bcc       0x10 ./App/Src/app_modes.o
+                0x20009bcc       0x10 ./App/Src/app_modes.o
  .bss.auto_state
-                0x20033bdc       0x18 ./App/Src/app_modes.o
+                0x20009bdc       0x18 ./App/Src/app_modes.o
  .bss.last_sensors
-                0x20033bf4       0x34 ./App/Src/app_modes.o
+                0x20009bf4       0x34 ./App/Src/app_modes.o
  .bss.has_sensor_data
-                0x20033c28        0x1 ./App/Src/app_modes.o
+                0x20009c28        0x1 ./App/Src/app_modes.o
  .bss.modem_active
-                0x20033c29        0x1 ./App/Src/app_modes.o
+                0x20009c29        0x1 ./App/Src/app_modes.o
  .bss.gps_active
-                0x20033c2a        0x1 ./App/Src/app_modes.o
- *fill*         0x20033c2b        0x1 
+                0x20009c2a        0x1 ./App/Src/app_modes.o
+ *fill*         0x20009c2b        0x1 
  .bss.xIdleTaskTCBBuffer
-                0x20033c2c       0xa0 ./Core/Src/freertos.o
+                0x20009c2c       0xa0 ./Core/Src/freertos.o
  .bss.xIdleStack
-                0x20033ccc      0x200 ./Core/Src/freertos.o
+                0x20009ccc      0x200 ./Core/Src/freertos.o
  .bss.xTimerTaskTCBBuffer
-                0x20033ecc       0xa0 ./Core/Src/freertos.o
+                0x20009ecc       0xa0 ./Core/Src/freertos.o
  .bss.xTimerStack
-                0x20033f6c      0x400 ./Core/Src/freertos.o
- .bss.hadc1     0x2003436c       0x64 ./Core/Src/main.o
-                0x2003436c                hadc1
- .bss.hi2c1     0x200343d0       0x54 ./Core/Src/main.o
-                0x200343d0                hi2c1
- .bss.hlpuart1  0x20034424       0x88 ./Core/Src/main.o
-                0x20034424                hlpuart1
- .bss.huart5    0x200344ac       0x88 ./Core/Src/main.o
-                0x200344ac                huart5
- .bss.huart1    0x20034534       0x88 ./Core/Src/main.o
-                0x20034534                huart1
- .bss.huart2    0x200345bc       0x88 ./Core/Src/main.o
-                0x200345bc                huart2
- .bss.hqspi     0x20034644       0x44 ./Core/Src/main.o
-                0x20034644                hqspi
- .bss.hrtc      0x20034688       0x24 ./Core/Src/main.o
-                0x20034688                hrtc
- .bss.htim1     0x200346ac       0x4c ./Core/Src/main.o
-                0x200346ac                htim1
- .bss.htim8     0x200346f8       0x4c ./Core/Src/main.o
-                0x200346f8                htim8
- .bss.htim15    0x20034744       0x4c ./Core/Src/main.o
-                0x20034744                htim15
+                0x20009f6c      0x400 ./Core/Src/freertos.o
+ .bss.hadc1     0x2000a36c       0x64 ./Core/Src/main.o
+                0x2000a36c                hadc1
+ .bss.hi2c1     0x2000a3d0       0x54 ./Core/Src/main.o
+                0x2000a3d0                hi2c1
+ .bss.hlpuart1  0x2000a424       0x88 ./Core/Src/main.o
+                0x2000a424                hlpuart1
+ .bss.huart5    0x2000a4ac       0x88 ./Core/Src/main.o
+                0x2000a4ac                huart5
+ .bss.huart1    0x2000a534       0x88 ./Core/Src/main.o
+                0x2000a534                huart1
+ .bss.huart2    0x2000a5bc       0x88 ./Core/Src/main.o
+                0x2000a5bc                huart2
+ .bss.hqspi     0x2000a644       0x44 ./Core/Src/main.o
+                0x2000a644                hqspi
+ .bss.hrtc      0x2000a688       0x24 ./Core/Src/main.o
+                0x2000a688                hrtc
+ .bss.htim1     0x2000a6ac       0x4c ./Core/Src/main.o
+                0x2000a6ac                htim1
+ .bss.htim8     0x2000a6f8       0x4c ./Core/Src/main.o
+                0x2000a6f8                htim8
+ .bss.htim15    0x2000a744       0x4c ./Core/Src/main.o
+                0x2000a744                htim15
  .bss.defaultTaskHandle
-                0x20034790        0x4 ./Core/Src/main.o
-                0x20034790                defaultTaskHandle
- .bss.htim6     0x20034794       0x4c ./Core/Src/stm32l4xx_hal_timebase_tim.o
-                0x20034794                htim6
+                0x2000a790        0x4 ./Core/Src/main.o
+                0x2000a790                defaultTaskHandle
+ .bss.htim6     0x2000a794       0x4c ./Core/Src/stm32l4xx_hal_timebase_tim.o
+                0x2000a794                htim6
  .bss.__sbrk_heap_end
-                0x200347e0        0x4 ./Core/Src/sysmem.o
+                0x2000a7e0        0x4 ./Core/Src/sysmem.o
  .bss.hal_initialized
-                0x200347e4        0x1 ./Drivers/Orione/Src/orione_hal.o
- *fill*         0x200347e5        0x3 
- .bss.uwTick    0x200347e8        0x4 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal.o
-                0x200347e8                uwTick
+                0x2000a7e4        0x1 ./Drivers/Orione/Src/orione_hal.o
+ *fill*         0x2000a7e5        0x3 
+ .bss.uwTick    0x2000a7e8        0x4 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal.o
+                0x2000a7e8                uwTick
  .bss.xQueueRegistry
-                0x200347ec       0x40 ./Middlewares/Third_Party/FreeRTOS/Source/queue.o
-                0x200347ec                xQueueRegistry
+                0x2000a7ec       0x40 ./Middlewares/Third_Party/FreeRTOS/Source/queue.o
+                0x2000a7ec                xQueueRegistry
  .bss.pxCurrentTCB
-                0x2003482c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
-                0x2003482c                pxCurrentTCB
+                0x2000a82c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a82c                pxCurrentTCB
  .bss.pxReadyTasksLists
-                0x20034830       0x8c ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a830       0x8c ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xDelayedTaskList1
-                0x200348bc       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a8bc       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xDelayedTaskList2
-                0x200348d0       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a8d0       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.pxDelayedTaskList
-                0x200348e4        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a8e4        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.pxOverflowDelayedTaskList
-                0x200348e8        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a8e8        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xPendingReadyList
-                0x200348ec       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a8ec       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xTasksWaitingTermination
-                0x20034900       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a900       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.uxDeletedTasksWaitingCleanUp
-                0x20034914        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a914        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xSuspendedTaskList
-                0x20034918       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a918       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.uxCurrentNumberOfTasks
-                0x2003492c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a92c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xTickCount
-                0x20034930        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a930        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.uxTopReadyPriority
-                0x20034934        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a934        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xSchedulerRunning
-                0x20034938        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a938        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xPendedTicks
-                0x2003493c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a93c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xYieldPending
-                0x20034940        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a940        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xNumOfOverflows
-                0x20034944        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a944        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.uxTaskNumber
-                0x20034948        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a948        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xNextTaskUnblockTime
-                0x2003494c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a94c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xIdleTaskHandle
-                0x20034950        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a950        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.uxSchedulerSuspended
-                0x20034954        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+                0x2000a954        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
  .bss.xActiveTimerList1
-                0x20034958       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+                0x2000a958       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
  .bss.xActiveTimerList2
-                0x2003496c       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+                0x2000a96c       0x14 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
  .bss.pxCurrentTimerList
-                0x20034980        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+                0x2000a980        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
  .bss.pxOverflowTimerList
-                0x20034984        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+                0x2000a984        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
  .bss.xTimerQueue
-                0x20034988        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+                0x2000a988        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
  .bss.xTimerTaskHandle
-                0x2003498c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+                0x2000a98c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
  .bss.xLastTime.2
-                0x20034990        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+                0x2000a990        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
  .bss.ucStaticTimerQueueStorage.1
-                0x20034994       0x78 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+                0x2000a994       0x78 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
  .bss.xStaticTimerQueue.0
-                0x20034a0c       0x48 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+                0x2000aa0c       0x48 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
  .bss.ucMaxSysCallPriority
-                0x20034a54        0x1 ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
- *fill*         0x20034a55        0x3 
+                0x2000aa54        0x1 ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
+ *fill*         0x2000aa55        0x3 
  .bss.ulMaxPRIGROUPValue
-                0x20034a58        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
- .bss.ucHeap    0x20034a5c     0x8000 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
- .bss.xStart    0x2003ca5c        0x8 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
- .bss.pxEnd     0x2003ca64        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+                0x2000aa58        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
+ .bss.ucHeap    0x2000aa5c     0x8000 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+ .bss.xStart    0x20012a5c        0x8 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+ .bss.pxEnd     0x20012a64        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
  .bss.xFreeBytesRemaining
-                0x2003ca68        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+                0x20012a68        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
  .bss.xMinimumEverFreeBytesRemaining
-                0x2003ca6c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+                0x20012a6c        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
  .bss.xNumberOfSuccessfulAllocations
-                0x2003ca70        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+                0x20012a70        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
  .bss.xNumberOfSuccessfulFrees
-                0x2003ca74        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+                0x20012a74        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
  .bss.xBlockAllocatedBit
-                0x2003ca78        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
- .bss.__sf      0x2003ca7c      0x138 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-findfp.o)
-                0x2003ca7c                __sf
+                0x20012a78        0x4 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+ .bss.__sf      0x20012a7c      0x138 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-findfp.o)
+                0x20012a7c                __sf
  .bss.__stdio_exit_handler
-                0x2003cbb4        0x4 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-findfp.o)
-                0x2003cbb4                __stdio_exit_handler
- .bss.errno     0x2003cbb8        0x4 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-reent.o)
-                0x2003cbb8                errno
+                0x20012bb4        0x4 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-findfp.o)
+                0x20012bb4                __stdio_exit_handler
+ .bss.errno     0x20012bb8        0x4 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-reent.o)
+                0x20012bb8                errno
  .bss.__lock___malloc_recursive_mutex
-                0x2003cbbc        0x1 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-lock.o)
-                0x2003cbbc                __lock___malloc_recursive_mutex
+                0x20012bbc        0x1 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-lock.o)
+                0x20012bbc                __lock___malloc_recursive_mutex
  .bss.__lock___sfp_recursive_mutex
-                0x2003cbbd        0x1 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-lock.o)
-                0x2003cbbd                __lock___sfp_recursive_mutex
- *fill*         0x2003cbbe        0x2 
+                0x20012bbd        0x1 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-lock.o)
+                0x20012bbd                __lock___sfp_recursive_mutex
+ *fill*         0x20012bbe        0x2 
  .bss.__malloc_sbrk_start
-                0x2003cbc0        0x4 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-mallocr.o)
-                0x2003cbc0                __malloc_sbrk_start
+                0x20012bc0        0x4 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-mallocr.o)
+                0x20012bc0                __malloc_sbrk_start
  .bss.__malloc_free_list
-                0x2003cbc4        0x4 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-mallocr.o)
-                0x2003cbc4                __malloc_free_list
+                0x20012bc4        0x4 C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libc_nano.a(libc_a-mallocr.o)
+                0x20012bc4                __malloc_free_list
  *(COMMON)
-                0x2003cbc8                        . = ALIGN (0x4)
-                0x2003cbc8                        _ebss = .
-                0x2003cbc8                        __bss_end__ = _ebss
+                0x20012bc8                        . = ALIGN (0x4)
+                0x20012bc8                        _ebss = .
+                0x20012bc8                        __bss_end__ = _ebss
 
 ._user_heap_stack
-                0x2003cbc8      0x600 load address 0x080187a0
-                0x2003cbc8                        . = ALIGN (0x8)
+                0x20012bc8      0x600 load address 0x080187a0
+                0x20012bc8                        . = ALIGN (0x8)
                 [!provide]                        PROVIDE (end = .)
-                0x2003cbc8                        PROVIDE (_end = .)
-                0x2003cdc8                        . = (. + _Min_Heap_Size)
- *fill*         0x2003cbc8      0x200 
-                0x2003d1c8                        . = (. + _Min_Stack_Size)
- *fill*         0x2003cdc8      0x400 
-                0x2003d1c8                        . = ALIGN (0x8)
+                0x20012bc8                        PROVIDE (_end = .)
+                0x20012dc8                        . = (. + _Min_Heap_Size)
+ *fill*         0x20012bc8      0x200 
+                0x200131c8                        . = (. + _Min_Stack_Size)
+ *fill*         0x20012dc8      0x400 
+                0x200131c8                        . = ALIGN (0x8)
 
 /DISCARD/
  libc.a(*)
@@ -10008,97 +10009,97 @@ LOAD C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.ext
 LOAD C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/lib/thumb/v7e-m+fp/hard\libm.a
 LOAD C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7e-m+fp/hard\libgcc.a
 
-.debug_info     0x00000000    0x342a4
+.debug_info     0x00000000    0x3428b
  .debug_info    0x00000000     0x106c ./App/Src/app_comm.o
- .debug_info    0x0000106c     0x2136 ./App/Src/app_main.o
- .debug_info    0x000031a2     0x218e ./App/Src/app_menu.o
- .debug_info    0x00005330      0xce5 ./App/Src/app_modes.o
- .debug_info    0x00006015      0x9ec ./Core/Src/freertos.o
- .debug_info    0x00006a01     0x3575 ./Core/Src/main.o
- .debug_info    0x00009f76     0x24c7 ./Core/Src/stm32l4xx_hal_msp.o
- .debug_info    0x0000c43d      0xc7f ./Core/Src/stm32l4xx_hal_timebase_tim.o
- .debug_info    0x0000d0bc      0xaf2 ./Core/Src/stm32l4xx_it.o
- .debug_info    0x0000dbae      0x6a3 ./Core/Src/syscalls.o
- .debug_info    0x0000e251      0x168 ./Core/Src/sysmem.o
- .debug_info    0x0000e3b9      0x5b1 ./Core/Src/system_stm32l4xx.o
- .debug_info    0x0000e96a       0x30 ./Core/Startup/startup_stm32l476rgtx.o
- .debug_info    0x0000e99a     0x1055 ./Drivers/Orione/Src/orione_camera.o
- .debug_info    0x0000f9ef     0x1539 ./Drivers/Orione/Src/orione_gnss.o
- .debug_info    0x00010f28     0x18df ./Drivers/Orione/Src/orione_hal.o
- .debug_info    0x00012807     0x15ea ./Drivers/Orione/Src/orione_modem.o
- .debug_info    0x00013df1      0xfe3 ./Drivers/Orione/Src/orione_sensors.o
- .debug_info    0x00014dd4      0xaeb ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal.o
- .debug_info    0x000158bf     0x1db8 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc.o
- .debug_info    0x00017677     0x1b24 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc_ex.o
- .debug_info    0x0001919b      0xd81 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_cortex.o
- .debug_info    0x00019f1c      0x6f4 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_dma.o
- .debug_info    0x0001a610      0x757 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_gpio.o
- .debug_info    0x0001ad67     0x20d2 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c.o
- .debug_info    0x0001ce39      0x975 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c_ex.o
- .debug_info    0x0001d7ae      0x91e ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr.o
- .debug_info    0x0001e0cc      0x99e ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr_ex.o
- .debug_info    0x0001ea6a     0x115d ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_qspi.o
- .debug_info    0x0001fbc7      0xc14 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc.o
- .debug_info    0x000207db      0xe11 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc_ex.o
- .debug_info    0x000215ec      0xd7d ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc.o
- .debug_info    0x00022369      0xfd9 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc_ex.o
- .debug_info    0x00023342     0x2a9a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim.o
- .debug_info    0x00025ddc     0x169e ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim_ex.o
- .debug_info    0x0002747a     0x3b69 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart.o
- .debug_info    0x0002afe3      0xdff ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart_ex.o
- .debug_info    0x0002bde2     0x22b5 ./Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.o
- .debug_info    0x0002e097      0x2af ./Middlewares/Third_Party/FreeRTOS/Source/list.o
- .debug_info    0x0002e346     0x183b ./Middlewares/Third_Party/FreeRTOS/Source/queue.o
- .debug_info    0x0002fb81     0x2459 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
- .debug_info    0x00031fda     0x18f5 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
- .debug_info    0x000338cf      0x4de ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
- .debug_info    0x00033dad      0x4f7 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+ .debug_info    0x0000106c     0x212e ./App/Src/app_main.o
+ .debug_info    0x0000319a     0x2186 ./App/Src/app_menu.o
+ .debug_info    0x00005320      0xce5 ./App/Src/app_modes.o
+ .debug_info    0x00006005      0x9ec ./Core/Src/freertos.o
+ .debug_info    0x000069f1     0x3575 ./Core/Src/main.o
+ .debug_info    0x00009f66     0x24c7 ./Core/Src/stm32l4xx_hal_msp.o
+ .debug_info    0x0000c42d      0xc7f ./Core/Src/stm32l4xx_hal_timebase_tim.o
+ .debug_info    0x0000d0ac      0xaf2 ./Core/Src/stm32l4xx_it.o
+ .debug_info    0x0000db9e      0x6a3 ./Core/Src/syscalls.o
+ .debug_info    0x0000e241      0x168 ./Core/Src/sysmem.o
+ .debug_info    0x0000e3a9      0x5b1 ./Core/Src/system_stm32l4xx.o
+ .debug_info    0x0000e95a       0x30 ./Core/Startup/startup_stm32l476rgtx.o
+ .debug_info    0x0000e98a     0x104c ./Drivers/Orione/Src/orione_camera.o
+ .debug_info    0x0000f9d6     0x1539 ./Drivers/Orione/Src/orione_gnss.o
+ .debug_info    0x00010f0f     0x18df ./Drivers/Orione/Src/orione_hal.o
+ .debug_info    0x000127ee     0x15ea ./Drivers/Orione/Src/orione_modem.o
+ .debug_info    0x00013dd8      0xfe3 ./Drivers/Orione/Src/orione_sensors.o
+ .debug_info    0x00014dbb      0xaeb ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal.o
+ .debug_info    0x000158a6     0x1db8 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc.o
+ .debug_info    0x0001765e     0x1b24 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc_ex.o
+ .debug_info    0x00019182      0xd81 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_cortex.o
+ .debug_info    0x00019f03      0x6f4 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_dma.o
+ .debug_info    0x0001a5f7      0x757 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_gpio.o
+ .debug_info    0x0001ad4e     0x20d2 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c.o
+ .debug_info    0x0001ce20      0x975 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c_ex.o
+ .debug_info    0x0001d795      0x91e ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr.o
+ .debug_info    0x0001e0b3      0x99e ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr_ex.o
+ .debug_info    0x0001ea51     0x115d ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_qspi.o
+ .debug_info    0x0001fbae      0xc14 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc.o
+ .debug_info    0x000207c2      0xe11 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc_ex.o
+ .debug_info    0x000215d3      0xd7d ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc.o
+ .debug_info    0x00022350      0xfd9 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc_ex.o
+ .debug_info    0x00023329     0x2a9a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim.o
+ .debug_info    0x00025dc3     0x169e ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim_ex.o
+ .debug_info    0x00027461     0x3b69 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart.o
+ .debug_info    0x0002afca      0xdff ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart_ex.o
+ .debug_info    0x0002bdc9     0x22b5 ./Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.o
+ .debug_info    0x0002e07e      0x2af ./Middlewares/Third_Party/FreeRTOS/Source/list.o
+ .debug_info    0x0002e32d     0x183b ./Middlewares/Third_Party/FreeRTOS/Source/queue.o
+ .debug_info    0x0002fb68     0x2459 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+ .debug_info    0x00031fc1     0x18f5 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+ .debug_info    0x000338b6      0x4de ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
+ .debug_info    0x00033d94      0x4f7 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
 
-.debug_abbrev   0x00000000     0x6d3a
+.debug_abbrev   0x00000000     0x6cbd
  .debug_abbrev  0x00000000      0x297 ./App/Src/app_comm.o
- .debug_abbrev  0x00000297      0x3d4 ./App/Src/app_main.o
- .debug_abbrev  0x0000066b      0x42f ./App/Src/app_menu.o
- .debug_abbrev  0x00000a9a      0x2d9 ./App/Src/app_modes.o
- .debug_abbrev  0x00000d73      0x188 ./Core/Src/freertos.o
- .debug_abbrev  0x00000efb      0x3b6 ./Core/Src/main.o
- .debug_abbrev  0x000012b1      0x257 ./Core/Src/stm32l4xx_hal_msp.o
- .debug_abbrev  0x00001508      0x1f4 ./Core/Src/stm32l4xx_hal_timebase_tim.o
- .debug_abbrev  0x000016fc      0x189 ./Core/Src/stm32l4xx_it.o
- .debug_abbrev  0x00001885      0x1b6 ./Core/Src/syscalls.o
- .debug_abbrev  0x00001a3b       0xbc ./Core/Src/sysmem.o
- .debug_abbrev  0x00001af7      0x11a ./Core/Src/system_stm32l4xx.o
- .debug_abbrev  0x00001c11       0x24 ./Core/Startup/startup_stm32l476rgtx.o
- .debug_abbrev  0x00001c35      0x30e ./Drivers/Orione/Src/orione_camera.o
- .debug_abbrev  0x00001f43      0x301 ./Drivers/Orione/Src/orione_gnss.o
- .debug_abbrev  0x00002244      0x3bf ./Drivers/Orione/Src/orione_hal.o
- .debug_abbrev  0x00002603      0x2f2 ./Drivers/Orione/Src/orione_modem.o
- .debug_abbrev  0x000028f5      0x299 ./Drivers/Orione/Src/orione_sensors.o
- .debug_abbrev  0x00002b8e      0x242 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal.o
- .debug_abbrev  0x00002dd0      0x2de ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc.o
- .debug_abbrev  0x000030ae      0x2f1 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc_ex.o
- .debug_abbrev  0x0000339f      0x31c ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_cortex.o
- .debug_abbrev  0x000036bb      0x1e4 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_dma.o
- .debug_abbrev  0x0000389f      0x1cb ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_gpio.o
- .debug_abbrev  0x00003a6a      0x261 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c.o
- .debug_abbrev  0x00003ccb      0x1c3 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c_ex.o
- .debug_abbrev  0x00003e8e      0x1d4 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr.o
- .debug_abbrev  0x00004062      0x1f9 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr_ex.o
- .debug_abbrev  0x0000425b      0x250 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_qspi.o
- .debug_abbrev  0x000044ab      0x2cb ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc.o
- .debug_abbrev  0x00004776      0x2a6 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc_ex.o
- .debug_abbrev  0x00004a1c      0x201 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc.o
- .debug_abbrev  0x00004c1d      0x211 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc_ex.o
- .debug_abbrev  0x00004e2e      0x278 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim.o
- .debug_abbrev  0x000050a6      0x283 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim_ex.o
- .debug_abbrev  0x00005329      0x2d0 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart.o
- .debug_abbrev  0x000055f9      0x2be ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart_ex.o
- .debug_abbrev  0x000058b7      0x426 ./Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.o
- .debug_abbrev  0x00005cdd       0xf5 ./Middlewares/Third_Party/FreeRTOS/Source/list.o
- .debug_abbrev  0x00005dd2      0x3b6 ./Middlewares/Third_Party/FreeRTOS/Source/queue.o
- .debug_abbrev  0x00006188      0x3e3 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
- .debug_abbrev  0x0000656b      0x34d ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
- .debug_abbrev  0x000068b8      0x25c ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
- .debug_abbrev  0x00006b14      0x226 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+ .debug_abbrev  0x00000297      0x3aa ./App/Src/app_main.o
+ .debug_abbrev  0x00000641      0x405 ./App/Src/app_menu.o
+ .debug_abbrev  0x00000a46      0x2d9 ./App/Src/app_modes.o
+ .debug_abbrev  0x00000d1f      0x188 ./Core/Src/freertos.o
+ .debug_abbrev  0x00000ea7      0x3b6 ./Core/Src/main.o
+ .debug_abbrev  0x0000125d      0x257 ./Core/Src/stm32l4xx_hal_msp.o
+ .debug_abbrev  0x000014b4      0x1f4 ./Core/Src/stm32l4xx_hal_timebase_tim.o
+ .debug_abbrev  0x000016a8      0x189 ./Core/Src/stm32l4xx_it.o
+ .debug_abbrev  0x00001831      0x1b6 ./Core/Src/syscalls.o
+ .debug_abbrev  0x000019e7       0xbc ./Core/Src/sysmem.o
+ .debug_abbrev  0x00001aa3      0x11a ./Core/Src/system_stm32l4xx.o
+ .debug_abbrev  0x00001bbd       0x24 ./Core/Startup/startup_stm32l476rgtx.o
+ .debug_abbrev  0x00001be1      0x2e5 ./Drivers/Orione/Src/orione_camera.o
+ .debug_abbrev  0x00001ec6      0x301 ./Drivers/Orione/Src/orione_gnss.o
+ .debug_abbrev  0x000021c7      0x3bf ./Drivers/Orione/Src/orione_hal.o
+ .debug_abbrev  0x00002586      0x2f2 ./Drivers/Orione/Src/orione_modem.o
+ .debug_abbrev  0x00002878      0x299 ./Drivers/Orione/Src/orione_sensors.o
+ .debug_abbrev  0x00002b11      0x242 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal.o
+ .debug_abbrev  0x00002d53      0x2de ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc.o
+ .debug_abbrev  0x00003031      0x2f1 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc_ex.o
+ .debug_abbrev  0x00003322      0x31c ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_cortex.o
+ .debug_abbrev  0x0000363e      0x1e4 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_dma.o
+ .debug_abbrev  0x00003822      0x1cb ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_gpio.o
+ .debug_abbrev  0x000039ed      0x261 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c.o
+ .debug_abbrev  0x00003c4e      0x1c3 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c_ex.o
+ .debug_abbrev  0x00003e11      0x1d4 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr.o
+ .debug_abbrev  0x00003fe5      0x1f9 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr_ex.o
+ .debug_abbrev  0x000041de      0x250 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_qspi.o
+ .debug_abbrev  0x0000442e      0x2cb ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc.o
+ .debug_abbrev  0x000046f9      0x2a6 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc_ex.o
+ .debug_abbrev  0x0000499f      0x201 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc.o
+ .debug_abbrev  0x00004ba0      0x211 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc_ex.o
+ .debug_abbrev  0x00004db1      0x278 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim.o
+ .debug_abbrev  0x00005029      0x283 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim_ex.o
+ .debug_abbrev  0x000052ac      0x2d0 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart.o
+ .debug_abbrev  0x0000557c      0x2be ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart_ex.o
+ .debug_abbrev  0x0000583a      0x426 ./Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.o
+ .debug_abbrev  0x00005c60       0xf5 ./Middlewares/Third_Party/FreeRTOS/Source/list.o
+ .debug_abbrev  0x00005d55      0x3b6 ./Middlewares/Third_Party/FreeRTOS/Source/queue.o
+ .debug_abbrev  0x0000610b      0x3e3 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+ .debug_abbrev  0x000064ee      0x34d ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+ .debug_abbrev  0x0000683b      0x25c ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
+ .debug_abbrev  0x00006a97      0x226 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
 
 .debug_aranges  0x00000000     0x2928
  .debug_aranges
@@ -10507,52 +10508,52 @@ LOAD C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.ext
  .debug_line    0x00030305      0x94b ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
  .debug_line    0x00030c50      0x9b3 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
 
-.debug_str      0x00000000   0x122c01
- .debug_str     0x00000000   0x122c01 ./App/Src/app_comm.o
+.debug_str      0x00000000   0x122c00
+ .debug_str     0x00000000   0x122c00 ./App/Src/app_comm.o
                              0x10ad37 (size before relaxing)
- .debug_str     0x00122c01   0x10d3a8 ./App/Src/app_main.o
- .debug_str     0x00122c01   0x10d501 ./App/Src/app_menu.o
- .debug_str     0x00122c01   0x10b85b ./App/Src/app_modes.o
- .debug_str     0x00122c01   0x10d427 ./Core/Src/freertos.o
- .debug_str     0x00122c01   0x1141f6 ./Core/Src/main.o
- .debug_str     0x00122c01   0x107a35 ./Core/Src/stm32l4xx_hal_msp.o
- .debug_str     0x00122c01   0x10647f ./Core/Src/stm32l4xx_hal_timebase_tim.o
- .debug_str     0x00122c01   0x106794 ./Core/Src/stm32l4xx_it.o
- .debug_str     0x00122c01     0x99e4 ./Core/Src/syscalls.o
- .debug_str     0x00122c01     0x7782 ./Core/Src/sysmem.o
- .debug_str     0x00122c01   0x1059cf ./Core/Src/system_stm32l4xx.o
- .debug_str     0x00122c01       0x84 ./Core/Startup/startup_stm32l476rgtx.o
- .debug_str     0x00122c01   0x10ad07 ./Drivers/Orione/Src/orione_camera.o
- .debug_str     0x00122c01   0x10b9ce ./Drivers/Orione/Src/orione_gnss.o
- .debug_str     0x00122c01   0x10afae ./Drivers/Orione/Src/orione_hal.o
- .debug_str     0x00122c01   0x10b39b ./Drivers/Orione/Src/orione_modem.o
- .debug_str     0x00122c01   0x10b094 ./Drivers/Orione/Src/orione_sensors.o
- .debug_str     0x00122c01   0x106562 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal.o
- .debug_str     0x00122c01   0x106816 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc.o
- .debug_str     0x00122c01   0x1067bf ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc_ex.o
- .debug_str     0x00122c01   0x106248 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_cortex.o
- .debug_str     0x00122c01   0x105c39 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_dma.o
- .debug_str     0x00122c01   0x105b48 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_gpio.o
- .debug_str     0x00122c01   0x106bd0 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c.o
- .debug_str     0x00122c01   0x105edc ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c_ex.o
- .debug_str     0x00122c01   0x105d3a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr.o
- .debug_str     0x00122c01   0x105f2a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr_ex.o
- .debug_str     0x00122c01   0x10630a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_qspi.o
- .debug_str     0x00122c01   0x106015 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc.o
- .debug_str     0x00122c01   0x10618e ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc_ex.o
- .debug_str     0x00122c01   0x105e5a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc.o
- .debug_str     0x00122c01   0x106175 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc_ex.o
- .debug_str     0x00122c01   0x106d0f ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim.o
- .debug_str     0x00122c01   0x106623 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim_ex.o
- .debug_str     0x00122c01   0x106727 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart.o
- .debug_str     0x00122c01   0x105f53 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart_ex.o
- .debug_str     0x00122c01     0xedd3 ./Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.o
- .debug_str     0x00122c01     0xaca8 ./Middlewares/Third_Party/FreeRTOS/Source/list.o
- .debug_str     0x00122c01     0xc68c ./Middlewares/Third_Party/FreeRTOS/Source/queue.o
- .debug_str     0x00122c01     0xd555 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
- .debug_str     0x00122c01     0xcf21 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
- .debug_str     0x00122c01     0xb9e2 ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
- .debug_str     0x00122c01     0xb607 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
+ .debug_str     0x00122c00   0x10d3a7 ./App/Src/app_main.o
+ .debug_str     0x00122c00   0x10d500 ./App/Src/app_menu.o
+ .debug_str     0x00122c00   0x10b85b ./App/Src/app_modes.o
+ .debug_str     0x00122c00   0x10d427 ./Core/Src/freertos.o
+ .debug_str     0x00122c00   0x1141f5 ./Core/Src/main.o
+ .debug_str     0x00122c00   0x107a35 ./Core/Src/stm32l4xx_hal_msp.o
+ .debug_str     0x00122c00   0x10647f ./Core/Src/stm32l4xx_hal_timebase_tim.o
+ .debug_str     0x00122c00   0x106794 ./Core/Src/stm32l4xx_it.o
+ .debug_str     0x00122c00     0x99e4 ./Core/Src/syscalls.o
+ .debug_str     0x00122c00     0x7782 ./Core/Src/sysmem.o
+ .debug_str     0x00122c00   0x1059cf ./Core/Src/system_stm32l4xx.o
+ .debug_str     0x00122c00       0x84 ./Core/Startup/startup_stm32l476rgtx.o
+ .debug_str     0x00122c00   0x10ad06 ./Drivers/Orione/Src/orione_camera.o
+ .debug_str     0x00122c00   0x10b9ce ./Drivers/Orione/Src/orione_gnss.o
+ .debug_str     0x00122c00   0x10afae ./Drivers/Orione/Src/orione_hal.o
+ .debug_str     0x00122c00   0x10b39b ./Drivers/Orione/Src/orione_modem.o
+ .debug_str     0x00122c00   0x10b094 ./Drivers/Orione/Src/orione_sensors.o
+ .debug_str     0x00122c00   0x106562 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal.o
+ .debug_str     0x00122c00   0x106816 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc.o
+ .debug_str     0x00122c00   0x1067bf ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_adc_ex.o
+ .debug_str     0x00122c00   0x106248 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_cortex.o
+ .debug_str     0x00122c00   0x105c39 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_dma.o
+ .debug_str     0x00122c00   0x105b48 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_gpio.o
+ .debug_str     0x00122c00   0x106bd0 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c.o
+ .debug_str     0x00122c00   0x105edc ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_i2c_ex.o
+ .debug_str     0x00122c00   0x105d3a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr.o
+ .debug_str     0x00122c00   0x105f2a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pwr_ex.o
+ .debug_str     0x00122c00   0x10630a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_qspi.o
+ .debug_str     0x00122c00   0x106015 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc.o
+ .debug_str     0x00122c00   0x10618e ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc_ex.o
+ .debug_str     0x00122c00   0x105e5a ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc.o
+ .debug_str     0x00122c00   0x106175 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rtc_ex.o
+ .debug_str     0x00122c00   0x106d0f ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim.o
+ .debug_str     0x00122c00   0x106623 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_tim_ex.o
+ .debug_str     0x00122c00   0x106727 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart.o
+ .debug_str     0x00122c00   0x105f53 ./Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_uart_ex.o
+ .debug_str     0x00122c00     0xedd3 ./Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.o
+ .debug_str     0x00122c00     0xaca8 ./Middlewares/Third_Party/FreeRTOS/Source/list.o
+ .debug_str     0x00122c00     0xc68c ./Middlewares/Third_Party/FreeRTOS/Source/queue.o
+ .debug_str     0x00122c00     0xd555 ./Middlewares/Third_Party/FreeRTOS/Source/tasks.o
+ .debug_str     0x00122c00     0xcf21 ./Middlewares/Third_Party/FreeRTOS/Source/timers.o
+ .debug_str     0x00122c00     0xb9e2 ./Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.o
+ .debug_str     0x00122c00     0xb607 ./Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.o
 
 .comment        0x00000000       0x43
  .comment       0x00000000       0x43 ./App/Src/app_comm.o

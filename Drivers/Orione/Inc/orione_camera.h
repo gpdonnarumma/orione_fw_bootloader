@@ -30,7 +30,7 @@ extern "C" {
 #define CAMERA_UART_TIMEOUT_MS      10000
 #define CAMERA_CMD_BUFFER_SIZE      128
 #define CAMERA_RESP_BUFFER_SIZE     512
-#define CAMERA_MAX_IMAGE_SIZE       (200 * 1024)  /* Max 200KB per immagine */
+#define CAMERA_MAX_IMAGE_SIZE       (32 * 1024)  /* Max 32KB per immagine */
 
 /* Pin di controllo - Usa CAM_RST_PIN da orione_hal.h */
 /* Il pin PON del modulo camera è gestito esternamente se necessario */
