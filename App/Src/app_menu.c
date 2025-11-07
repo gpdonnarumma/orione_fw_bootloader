@@ -443,6 +443,12 @@ menu_result_t MENU_TestSendSensors(void)
         sensor_data.temp.alarm_active = temp.over_threshold;
     }
 
+    /* Leggi batteria */
+	sensors_battery_data_t battery;
+	if (Sensors_ReadBattery(&g_sensors_handle, &battery) == SENSORS_OK) {
+		sensor_data.battery_v = battery.voltage_v;
+	}
+
     /* Leggi GPS */
     gps_position_t gps_pos = {0};
     gnss_position_t gnss;
@@ -465,6 +471,7 @@ menu_result_t MENU_TestSendSensors(void)
     MENU_Printf("  \"tiltx\": %.1f,\r\n", sensor_data.accel.tilt_x_deg);
     MENU_Printf("  \"tilty\": %.1f,\r\n", sensor_data.accel.tilt_y_deg);
     MENU_Printf("  \"temperatura\": %.1f,\r\n", sensor_data.temp.temperature_c);
+    MENU_Printf("  \"batteria\": %.2f,\r\n", sensor_data.battery_v);
     MENU_Printf("  \"lat\": %.6f,\r\n", gps_pos.latitude);
     MENU_Printf("  \"lng\": %.6f,\r\n", gps_pos.longitude);
     MENU_Printf("  \"gps_fix\": %d,\r\n", gps_pos.valid ? 1 : 0);

@@ -122,7 +122,8 @@ static sensors_error_t stts22h_read_raw(sensors_handle_t *handle, int16_t *temp_
     uint32_t timeout;
 
     /* Avvia conversione one-shot */
-    ctrl = STTS22H_ONE_SHOT;
+    //ctrl = STTS22H_ONE_SHOT;
+    ctrl = STTS22HTR_BDU | STTS22HTR_IF_ADD_INC | STTS22HTR_ONE_SHOT;
     if (Orion_I2C_WriteByte(handle->i2c, handle->temp_addr,
                            STTS22H_REG_CTRL, ctrl) != HAL_OK) {
         return SENSORS_ERROR_COMM;
@@ -566,6 +567,57 @@ sensors_error_t Sensors_GetLastTemperature(const sensors_handle_t *handle,
     }
 
     memcpy(data, &handle->last_temp, sizeof(sensors_temp_data_t));
+    return SENSORS_OK;
+}
+
+/* === Lettura tensione batteria === */
+
+/**
+ * @brief Legge la tensione della batteria
+ */
+sensors_error_t Sensors_ReadBattery(sensors_handle_t *handle,
+                                    sensors_battery_data_t *data)
+{
+    if (!handle || !data) {
+        return SENSORS_ERROR;
+    }
+
+    if (!handle->initialized) {
+        return SENSORS_ERROR_POWER;
+    }
+
+    /* Leggi valore ADC dal pin batteria */
+    uint32_t adc_raw;
+    if (Orion_ADC_ReadBattery(&adc_raw) != HAL_OK) {
+        return SENSORS_ERROR_COMM;
+    }
+
+    /* Popola struttura dati */
+    data->raw_adc = adc_raw;
+    data->voltage_v = Orion_ADC_ConvertToVoltage(adc_raw);
+    data->timestamp = Orion_GetTick();
+
+    /* Salva ultima lettura */
+    memcpy(&handle->last_battery, data, sizeof(sensors_battery_data_t));
+
+    return SENSORS_OK;
+}
+
+/**
+ * @brief Ottiene ultima lettura batteria
+ */
+sensors_error_t Sensors_GetLastBattery(const sensors_handle_t *handle,
+                                       sensors_battery_data_t *data)
+{
+    if (!handle || !data) {
+        return SENSORS_ERROR;
+    }
+
+    if (handle->last_battery.timestamp == 0) {
+        return SENSORS_ERROR;  /* Nessuna lettura disponibile */
+    }
+
+    memcpy(data, &handle->last_battery, sizeof(sensors_battery_data_t));
     return SENSORS_OK;
 }
 

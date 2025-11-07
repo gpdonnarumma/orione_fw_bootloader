@@ -114,6 +114,7 @@ typedef struct {
 typedef struct {
     accel_data_t accel;
     temp_data_t temp;
+    float battery_v;
     uint32_t timestamp;
     bool valid;
 } sensor_data_t;
@@ -256,6 +257,7 @@ typedef struct {
     float tiltx;
     float tilty;
     float temperatura;
+    float batteria;         // Tensione batteria in Volt
     double lat;
     double lng;
     uint8_t gps_fix;

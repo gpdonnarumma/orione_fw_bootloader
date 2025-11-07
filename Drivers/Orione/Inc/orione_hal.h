@@ -156,6 +156,10 @@ HAL_StatusTypeDef Orion_I2C_WriteByte(OrionI2C_t *i2c, uint8_t dev_addr, uint8_t
 HAL_StatusTypeDef Orion_I2C_ReadByte(OrionI2C_t *i2c, uint8_t dev_addr, uint8_t reg_addr, uint8_t *data);
 bool Orion_I2C_IsDeviceReady(OrionI2C_t *i2c, uint8_t dev_addr);
 
+/* --- Gestione ADC --- */
+HAL_StatusTypeDef Orion_ADC_ReadBattery(uint32_t *adc_value);
+float Orion_ADC_ConvertToVoltage(uint32_t adc_value);
+
 /* --- Gestione Timer e Delay --- */
 void Orion_Delay_ms(uint32_t milliseconds);
 void Orion_Delay_us(uint32_t microseconds);

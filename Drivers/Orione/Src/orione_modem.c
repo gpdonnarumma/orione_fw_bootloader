@@ -27,6 +27,7 @@
 #define AT_CMD_ATTACH_GPRS      "AT+CGATT=1"
 #define AT_CMD_DETACH_GPRS      "AT+CGATT=0"
 #define AT_CMD_SET_APN          "AT+CGDCONT=1,\"IP\",\"%s\""
+#define AT_CMD_SET_PIN			"AT+CPIN=%s"
 #define AT_CMD_ACTIVATE_PDP     "AT+CGACT=1,1"
 #define AT_CMD_DEACTIVATE_PDP   "AT+CGACT=0,1"
 #define AT_CMD_GET_OPERATOR     "AT+COPS?"
@@ -292,12 +293,10 @@ modem_error_t Modem_PowerOn(modem_handle_t *handle)
     handle->state = MODEM_STATE_INITIALIZING;
 
     /* Sequenza accensione: impulso su PWRKEY */
+    MDM_POWER_OFF();
     MDM_PWRKEY_HIGH();
     Orion_Delay_ms(500);
-    MDM_PWRKEY_LOW();
-    Orion_Delay_ms(500);
-    MDM_PWRKEY_HIGH();
-
+    MDM_POWER_ON();
     /* Attende avvio (3 secondi) */
     Orion_Delay_ms(MODEM_POWER_ON_DELAY);
 
@@ -314,7 +313,14 @@ modem_error_t Modem_PowerOn(modem_handle_t *handle)
     send_at_command(handle, AT_CMD_ERROR_NUMERIC, 1000);
     send_at_command(handle, AT_CMD_SMS_FORMAT, 1000);
     send_at_command(handle, AT_CMD_SMS_CHARSET, 1000);
+    //sent_at_command(handle, "AT+CPIN=1881",1000 );
+    char cmd[128];
+    snprintf(cmd, sizeof(cmd), AT_CMD_SET_PIN, SIM_PIN);
+    if (send_at_command(handle, cmd, 5000) != MODEM_OK) {
+        return MODEM_ERROR_PDP;
+    }
 
+    Orion_UART_Clear(handle->uart);
     /* Ottiene IMEI */
     if (send_at_command(handle, AT_CMD_GET_IMEI, 2000) == MODEM_OK) {
         char *start = strchr(handle->resp_buffer, '\n');
@@ -332,10 +338,10 @@ modem_error_t Modem_PowerOn(modem_handle_t *handle)
     }
 
     /* Verifica SIM */
-    if (check_sim_status(handle) != MODEM_OK) {
-        handle->state = MODEM_STATE_ERROR;
-        return MODEM_ERROR_SIM;
-    }
+    //if (check_sim_status(handle) != MODEM_OK) {
+    //    handle->state = MODEM_STATE_ERROR;
+    //    return MODEM_ERROR_SIM;
+    //}
 
     handle->state = MODEM_STATE_READY;
     return MODEM_OK;

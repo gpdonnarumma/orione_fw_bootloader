@@ -53,7 +53,7 @@ extern "C" {
 /* === STTS22H Temperature Sensor === */
 #define STTS22H_I2C_ADDR_GND        0x3F   /* ADDR = GND */
 #define STTS22H_I2C_ADDR_VDD        0x38   /* ADDR = VDD */
-#define STTS22H_DEFAULT_ADDR        STTS22H_I2C_ADDR_GND
+#define STTS22H_DEFAULT_ADDR        STTS22H_I2C_ADDR_VDD
 
 /* STTS22H Registers */
 #define STTS22H_REG_WHO_AM_I        0x01
@@ -73,6 +73,16 @@ extern "C" {
 #define STTS22H_STATUS_BUSY         0x01
 #define STTS22H_STATUS_OVER_TH      0x02
 #define STTS22H_STATUS_UNDER_TL     0x04
+
+/* CTRL register bit masks */
+#define STTS22HTR_LOW_ODR_START    (1U << 7)
+#define STTS22HTR_BDU              (1U << 6)
+#define STTS22HTR_AVG1             (1U << 5)
+#define STTS22HTR_AVG0             (1U << 4)
+#define STTS22HTR_IF_ADD_INC       (1U << 3)
+#define STTS22HTR_FREERUN          (1U << 2)
+#define STTS22HTR_TIME_OUT_DIS     (1U << 1)
+#define STTS22HTR_ONE_SHOT         (1U << 0)
 
 /* Timing constants (ms) */
 #define SENSORS_POWER_ON_DELAY      50
@@ -125,6 +135,15 @@ typedef struct {
 } sensors_temp_thresholds_t;
 
 /**
+ * @brief Dati tensione batteria
+ */
+typedef struct {
+    float voltage_v;               /**< Tensione in Volt */
+    uint32_t raw_adc;              /**< Valore ADC grezzo (0-4095) */
+    uint32_t timestamp;            /**< Timestamp lettura */
+} sensors_battery_data_t;
+
+/**
  * @brief Handle dei sensori
  */
 typedef struct {
@@ -147,6 +166,7 @@ typedef struct {
     /* Ultimi valori letti */
     sensors_tilt_data_t last_tilt;
     sensors_temp_data_t last_temp;
+    sensors_battery_data_t last_battery;  /**< Ultima lettura batteria */
 } sensors_handle_t;
 
 /* Exported functions --------------------------------------------------------*/
@@ -256,6 +276,27 @@ sensors_error_t Sensors_GetLastTilt(const sensors_handle_t *handle,
  */
 sensors_error_t Sensors_GetLastTemperature(const sensors_handle_t *handle,
                                            sensors_temp_data_t *data);
+
+/* === Lettura tensione batteria === */
+
+/**
+ * @brief Legge la tensione della batteria
+ * @param handle Handle dei sensori
+ * @param data Puntatore struttura dati (output)
+ * @return SENSORS_OK se successo
+ * @note La lettura viene effettuata tramite ADC1_IN6 (PA1)
+ */
+sensors_error_t Sensors_ReadBattery(sensors_handle_t *handle,
+                                    sensors_battery_data_t *data);
+
+/**
+ * @brief Ottiene l'ultima lettura di tensione (senza nuova lettura)
+ * @param handle Handle dei sensori
+ * @param data Puntatore struttura dati (output)
+ * @return SENSORS_OK se disponibile
+ */
+sensors_error_t Sensors_GetLastBattery(const sensors_handle_t *handle,
+                                       sensors_battery_data_t *data);
 
 #ifdef __cplusplus
 }

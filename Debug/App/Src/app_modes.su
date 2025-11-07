@@ -1,6 +1,6 @@
 ../App/Src/app_modes.c:131:14:MODES_Init	8	static
 ../App/Src/app_modes.c:157:15:MODES_Process	24	static
-../App/Src/app_modes.c:193:15:MODES_HandleSensorData	88	static
+../App/Src/app_modes.c:193:15:MODES_HandleSensorData	96	static
 ../App/Src/app_modes.c:254:15:MODES_HandleGpsData	40	static
 ../App/Src/app_modes.c:320:14:MODES_SetMode	32	static
 ../App/Src/app_modes.c:351:18:MODES_GetCurrentMode	4	static

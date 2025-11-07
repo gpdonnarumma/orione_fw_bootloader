@@ -122,15 +122,17 @@ app_status_t COMM_SendData(modem_handle_t *handle,
                        "\"tiltx\":%.2f,"
                        "\"tilty\":%.2f,"
                        "\"temperatura\":%.1f,"
+    				   "\"batteria\":%.2f,"
                        "\"lat\":%.6f,"
                        "\"lng\":%.6f,"
                        "\"gps_fix\":%s,"
                        "\"flag\":\"%s\""
                        "}",
                        cached_device_id,
-                       sensors->accel.tilt_x_deg,    /* Usa i campi corretti! */
-                       sensors->accel.tilt_y_deg,    /* Usa i campi corretti! */
-                       sensors->temp.temperature_c,   /* Usa i campi corretti! */
+                       sensors->accel.tilt_x_deg,
+                       sensors->accel.tilt_y_deg,
+                       sensors->temp.temperature_c,
+					   sensors->battery_v,
                        latitude,
                        longitude,
                        gps_fix ? "true" : "false",

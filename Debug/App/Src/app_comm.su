@@ -1,7 +1,7 @@
 ../App/Src/app_comm.c:48:14:COMM_Init	16	static
-../App/Src/app_comm.c:75:14:COMM_SendData	904	static
-../App/Src/app_comm.c:175:14:COMM_SendImage	296	static
-../App/Src/app_comm.c:228:14:COMM_SendGpsTrack	344	static
-../App/Src/app_comm.c:326:14:COMM_TestConnection	320	static
-../App/Src/app_comm.c:364:14:COMM_GetDeviceID	24	static
-../App/Src/app_comm.c:397:20:alarm_to_string	16	static
+../App/Src/app_comm.c:75:14:COMM_SendData	920	static
+../App/Src/app_comm.c:177:14:COMM_SendImage	296	static
+../App/Src/app_comm.c:230:14:COMM_SendGpsTrack	344	static
+../App/Src/app_comm.c:328:14:COMM_TestConnection	320	static
+../App/Src/app_comm.c:366:14:COMM_GetDeviceID	24	static
+../App/Src/app_comm.c:399:20:alarm_to_string	16	static

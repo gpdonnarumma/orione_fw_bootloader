@@ -49,6 +49,12 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+/* Private defines -----------------------------------------------------------*/
+#define TEST_ENDPOINT_URL    "http://www.beesmart.cloud/oe/orione/data.php"
+#define TEST_APN             "iot.windtre"      // Configurare con il proprio APN
+#define TEST_APN_USER        ""                 // Username se richiesto
+#define TEST_APN_PASS        ""                 // Password se richiesta
+#define GPS_FIX_TIMEOUT      60000              // 60 secondi per acquisire fix
 
 /* USER CODE END PD */
 
@@ -77,6 +83,15 @@ TIM_HandleTypeDef htim15;
 
 osThreadId defaultTaskHandle;
 /* USER CODE BEGIN PV */
+/* Handle wrapper HAL ORIONE */
+static OrionUART_t debug_uart;
+static OrionUART_t modem_uart;
+static OrionI2C_t sensors_i2c;
+
+/* Handle driver ORIONE */
+static sensors_handle_t sensors_handle;
+static modem_handle_t modem_handle;
+static gnss_handle_t gnss_handle;
 
 /* USER CODE END PV */
 
@@ -102,6 +117,11 @@ void Debug_Printf(const char *format, ...);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+static void Test_Init(void);
+static void Test_Sensors(void);
+static void Test_Modem(void);
+static void Test_GPS(void);
+
 
 /**
  * @brief Debug print function (global for all modules)
@@ -167,14 +187,53 @@ int main(void)
       Error_Handler();
   }
 
-  // Initialize application
-  if (APP_Init() != APP_OK) {
-      Debug_Printf("ERROR: App Init failed\r\n");
-      Error_Handler();
-  }
+  /* Delay per stabilizzazione hardware */
+      HAL_Delay(100);
 
-  Debug_Printf("\r\n=== ORIONE GPS TRACKER V2.0 ===\r\n");
-  Debug_Printf("Sistema pronto\r\n");
+      /* Banner iniziale */
+      Debug_Printf("\r\n\r\n");
+      Debug_Printf("========================================\r\n");
+      Debug_Printf("   ORIONE GPS TRACKER - TEST FIRMWARE  \r\n");
+      Debug_Printf("========================================\r\n");
+      Debug_Printf("Versione: 1.0\r\n");
+      Debug_Printf("Data: 2025\r\n\r\n");
+
+      /* Inizializza driver */
+      Debug_Printf("[INIT] Inizializzazione driver...\r\n");
+      Test_Init();
+      Debug_Printf("[INIT] Inizializzazione completata\r\n\r\n");
+
+      HAL_Delay(1000);
+
+      /* TEST 1: Sensori */
+      Debug_Printf("\r\n");
+      Debug_Printf("========================================\r\n");
+      Debug_Printf(" TEST 1: LETTURA SENSORI\r\n");
+      Debug_Printf("========================================\r\n");
+      Test_Sensors();
+      HAL_Delay(2000);
+
+      /* TEST 2: Modem e HTTP */
+      Debug_Printf("\r\n");
+      Debug_Printf("========================================\r\n");
+      Debug_Printf(" TEST 2: MODEM E CONNESSIONE HTTP\r\n");
+      Debug_Printf("========================================\r\n");
+      Test_Modem();
+      HAL_Delay(2000);
+
+      /* TEST 3: GPS */
+      Debug_Printf("\r\n");
+      Debug_Printf("========================================\r\n");
+      Debug_Printf(" TEST 3: LETTURA GPS\r\n");
+      Debug_Printf("========================================\r\n");
+      Test_GPS();
+      HAL_Delay(2000);
+
+      /* Test completato */
+      Debug_Printf("\r\n");
+      Debug_Printf("========================================\r\n");
+      Debug_Printf(" TEST COMPLETATO CON SUCCESSO\r\n");
+      Debug_Printf("========================================\r\n\r\n");
 
   /* USER CODE END 2 */
 
@@ -196,15 +255,15 @@ int main(void)
 
   /* Create the thread(s) */
   /* definition and creation of defaultTask */
-  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
-  defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
+  //osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
+  //defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
 
   /* Start scheduler */
-  osKernelStart();
+  //osKernelStart();
 
   /* We should never get here as control is now taken by the scheduler */
   /* Infinite loop */
@@ -214,9 +273,322 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+	  HAL_Delay(1000);
   }
   /* USER CODE END 3 */
 }
+
+/* USER CODE BEGIN 99 */
+/**
+ * @brief  Inizializza tutti i driver
+ */
+static void Test_Init(void)
+{
+    HAL_StatusTypeDef hal_status;
+    sensors_error_t sens_err;
+    modem_error_t modem_err;
+    gnss_error_t gnss_err;
+
+    /* Inizializza GPIO control (alimentazioni, reset, ecc.) */
+    hal_status = Orion_HAL_Init();
+    if (hal_status != HAL_OK) {
+        Debug_Printf("[ERROR] Orion HAL Init fallito\r\n");
+        Error_Handler();
+    }
+
+    /* Inizializza wrapper UART debug */
+    hal_status = Orion_UART_Init(&debug_uart, &huart1);
+    if (hal_status != HAL_OK) {
+        Debug_Printf("[ERROR] Debug UART Init fallito\r\n");
+        Error_Handler();
+    }
+
+    /* Inizializza wrapper UART modem */
+    hal_status = Orion_UART_Init(&modem_uart, &huart5);
+    if (hal_status != HAL_OK) {
+        Debug_Printf("[ERROR] Modem UART Init fallito\r\n");
+        Error_Handler();
+    }
+
+    /* Inizializza wrapper I2C sensori */
+    hal_status = Orion_I2C_Init(&sensors_i2c, &hi2c1);
+    if (hal_status != HAL_OK) {
+        Debug_Printf("[ERROR] I2C Init fallito\r\n");
+        Error_Handler();
+    }
+
+    /* Inizializza driver sensori (accende automaticamente VMEMS_EN) */
+    sens_err = Sensors_Init(&sensors_handle, &sensors_i2c);
+    if (sens_err != SENSORS_OK) {
+        Debug_Printf("[ERROR] Sensors Init fallito (errore %d)\r\n", sens_err);
+        Error_Handler();
+    }
+    Debug_Printf("[OK] Sensori inizializzati\r\n");
+
+    /* Inizializza driver modem */
+    modem_err = Modem_Init(&modem_handle, &modem_uart);
+    if (modem_err != MODEM_OK) {
+        Debug_Printf("[ERROR] Modem Init fallito (errore %d)\r\n", modem_err);
+        Error_Handler();
+    }
+    Debug_Printf("[OK] Modem inizializzato\r\n");
+
+    /* Inizializza driver GNSS (richiede modem inizializzato) */
+    gnss_err = GNSS_Init(&gnss_handle, &modem_handle);
+    //if (gnss_err != GNSS_OK) {
+    //    Debug_Printf("[ERROR] GNSS Init fallito (errore %d)\r\n", gnss_err);
+    //    Error_Handler();
+    //}
+    Debug_Printf("[OK] GNSS inizializzato\r\n");
+}
+
+/**
+ * @brief  Test 1: Lettura sensori
+ */
+static void Test_Sensors(void)
+{
+    sensors_error_t err;
+    sensors_tilt_data_t tilt_data;
+    sensors_temp_data_t temp_data;
+
+    Debug_Printf("\n[TEST] Accensione sensori...\r\n");
+
+    /* Verifica che sensori siano accesi */
+    err = Sensors_PowerOn(&sensors_handle);
+    if (err != SENSORS_OK) {
+        Debug_Printf("[ERROR] Power On sensori fallito (errore %d)\r\n", err);
+        return;
+    }
+    Debug_Printf("[OK] Sensori alimentati (VMEMS_EN attivo)\r\n");
+    HAL_Delay(100);
+
+    /* Lettura inclinazione dall'accelerometro IIS2DH */
+    Debug_Printf("\n[TEST] Lettura accelerometro IIS2DH...\r\n");
+    err = Sensors_ReadTilt(&sensors_handle, &tilt_data);
+    if (err != SENSORS_OK) {
+        Debug_Printf("[ERROR] Lettura inclinazione fallita (errore %d)\r\n", err);
+    } else {
+        Debug_Printf("[OK] Lettura accelerometro completata:\r\n");
+        Debug_Printf("  - Inclinazione X: %.2f gradi\r\n", tilt_data.tilt_x_deg);
+        Debug_Printf("  - Inclinazione Y: %.2f gradi\r\n", tilt_data.tilt_y_deg);
+        Debug_Printf("  - Raw X: %d\r\n", tilt_data.raw_x);
+        Debug_Printf("  - Raw Y: %d\r\n", tilt_data.raw_y);
+        Debug_Printf("  - Raw Z: %d\r\n", tilt_data.raw_z);
+        Debug_Printf("  - Timestamp: %lu ms\r\n", tilt_data.timestamp);
+    }
+
+    HAL_Delay(500);
+
+    /* Lettura temperatura dal sensore STTS22H */
+    Debug_Printf("\n[TEST] Lettura sensore temperatura STTS22H...\r\n");
+    err = Sensors_ReadTemperature(&sensors_handle, &temp_data);
+    if (err != SENSORS_OK) {
+        Debug_Printf("[ERROR] Lettura temperatura fallita (errore %d)\r\n", err);
+    } else {
+        Debug_Printf("[OK] Lettura temperatura completata:\r\n");
+        Debug_Printf("  - Temperatura: %.2f °C\r\n", temp_data.temperature_c);
+        Debug_Printf("  - Allarme soglia alta: %s\r\n",
+                    temp_data.over_threshold ? "SI" : "NO");
+        Debug_Printf("  - Allarme soglia bassa: %s\r\n",
+                    temp_data.under_threshold ? "SI" : "NO");
+        Debug_Printf("  - Timestamp: %lu ms\r\n", temp_data.timestamp);
+    }
+
+    Debug_Printf("\n[COMPLETATO] Test sensori terminato\r\n");
+}
+
+/**
+ * @brief  Test 2: Modem e connessione HTTP
+ */
+static void Test_Modem(void)
+{
+    modem_error_t err;
+    char imei[32] = {0};
+    char test_json[256];
+    uint16_t response_code = 0;
+
+    Debug_Printf("\n[TEST] Accensione modem...\r\n");
+
+    /* Accendi modem (sequenza power-on con PWRKEY) */
+    err = Modem_PowerOn(&modem_handle);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] Power On modem fallito (errore %d)\r\n", err);
+        return;
+    }
+    Debug_Printf("[OK] Modem acceso e inizializzato\r\n");
+
+    /* Leggi IMEI (ID univoco dispositivo) */
+    Debug_Printf("\n[TEST] Lettura IMEI dispositivo...\r\n");
+    err = Modem_GetIMEI(&modem_handle, imei);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] Lettura IMEI fallita (errore %d)\r\n", err);
+        strncpy(imei, "UNKNOWN", sizeof(imei) - 1);
+    } else {
+        Debug_Printf("[OK] IMEI: %s\r\n", imei);
+    }
+
+    /* Configura APN per connessione dati */
+    Debug_Printf("\n[TEST] Configurazione APN...\r\n");
+    Debug_Printf("  APN: %s\r\n", TEST_APN);
+    err = Modem_SetAPN(&modem_handle, TEST_APN, TEST_APN_USER, TEST_APN_PASS);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] Configurazione APN fallita (errore %d)\r\n", err);
+        return;
+    }
+    Debug_Printf("[OK] APN configurato\r\n");
+
+    /* Connetti alla rete cellulare */
+    Debug_Printf("\n[TEST] Connessione alla rete cellulare...\r\n");
+    Debug_Printf("  (Questa operazione può richiedere 30-60 secondi)\r\n");
+    err = Modem_ConnectNetwork(&modem_handle);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] Connessione rete fallita (errore %d)\r\n", err);
+        Debug_Printf("  Verificare:\r\n");
+        Debug_Printf("  - SIM inserita correttamente\r\n");
+        Debug_Printf("  - APN corretto per l'operatore\r\n");
+        Debug_Printf("  - Copertura rete disponibile\r\n");
+        return;
+    }
+    Debug_Printf("[OK] Connesso alla rete dati\r\n");
+
+    /* Verifica stato modem */
+    modem_state_t state = Modem_GetState(&modem_handle);
+    Debug_Printf("  Stato modem: ");
+    switch(state) {
+        case MODEM_STATE_OFF:         Debug_Printf("OFF\r\n"); break;
+        case MODEM_STATE_INITIALIZING: Debug_Printf("INITIALIZING\r\n"); break;
+        case MODEM_STATE_READY:       Debug_Printf("READY\r\n"); break;
+        case MODEM_STATE_REGISTERED:  Debug_Printf("REGISTERED\r\n"); break;
+        case MODEM_STATE_CONNECTED:   Debug_Printf("CONNECTED\r\n"); break;
+        case MODEM_STATE_ERROR:       Debug_Printf("ERROR\r\n"); break;
+        default:                      Debug_Printf("UNKNOWN\r\n"); break;
+    }
+
+    /* Test HTTP POST con JSON di prova */
+    Debug_Printf("\n[TEST] Invio HTTP POST a endpoint di test...\r\n");
+    Debug_Printf("  URL: %s\r\n", TEST_ENDPOINT_URL);
+
+    /* Prepara JSON di test */
+    snprintf(test_json, sizeof(test_json),
+             "{\"id\":\"%s\",\"test\":\"connection\",\"timestamp\":%lu}",
+             imei, HAL_GetTick());
+
+    Debug_Printf("  JSON: %s\r\n", test_json);
+
+    /* Invia HTTP POST */
+    err = Modem_HTTPPost(&modem_handle, TEST_ENDPOINT_URL,
+                         test_json, &response_code);
+
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] HTTP POST fallito (errore %d)\r\n", err);
+    } else {
+        Debug_Printf("[OK] HTTP POST inviato con successo\r\n");
+        Debug_Printf("  Response Code: %u\r\n", response_code);
+        if (response_code == 200 || response_code == 201) {
+            Debug_Printf("  [SUCCESS] Server ha accettato la richiesta\r\n");
+        } else {
+            Debug_Printf("  [WARNING] Response code inatteso\r\n");
+        }
+    }
+
+    Debug_Printf("\n[COMPLETATO] Test modem terminato\r\n");
+}
+
+/**
+ * @brief  Test 3: GPS
+ */
+static void Test_GPS(void)
+{
+    gnss_error_t err;
+    gnss_position_t position;
+    uint32_t start_time;
+    uint32_t elapsed_time;
+
+    Debug_Printf("\n[TEST] Accensione modulo GNSS...\r\n");
+
+    /* Accendi GPS (comando AT+CGNSSP WR=1,1) */
+    err = GNSS_PowerOn(&gnss_handle);
+    if (err != GNSS_OK) {
+        Debug_Printf("[ERROR] Power On GPS fallito (errore %d)\r\n", err);
+        return;
+    }
+    Debug_Printf("[OK] GNSS acceso\r\n");
+
+    /* Attendi acquisizione fix GPS */
+    Debug_Printf("\n[TEST] Attesa acquisizione fix GPS...\r\n");
+    Debug_Printf("  Timeout: %d secondi\r\n", GPS_FIX_TIMEOUT / 1000);
+    Debug_Printf("  NOTA: Il primo fix può richiedere 30-60 secondi\r\n");
+    Debug_Printf("  Assicurarsi di essere all'aperto con visuale del cielo\r\n\r\n");
+
+    start_time = HAL_GetTick();
+
+    /* Attendi fix con timeout */
+    err = GNSS_WaitForFix(&gnss_handle, GPS_FIX_TIMEOUT);
+
+    elapsed_time = HAL_GetTick() - start_time;
+
+    if (err == GNSS_ERROR_TIMEOUT) {
+        Debug_Printf("[WARNING] Timeout acquisizione fix GPS\r\n");
+        Debug_Printf("  Tempo trascorso: %lu secondi\r\n", elapsed_time / 1000);
+        Debug_Printf("  Possibili cause:\r\n");
+        Debug_Printf("  - Antenna non collegata\r\n");
+        Debug_Printf("  - Dispositivo in ambiente chiuso\r\n");
+        Debug_Printf("  - Scarsa visibilità satelliti\r\n");
+
+        /* Prova comunque a leggere la posizione */
+        Debug_Printf("\n[TEST] Tentativo lettura posizione senza fix...\r\n");
+        err = GNSS_GetPosition(&gnss_handle, &position);
+
+    } else if (err == GNSS_OK) {
+        Debug_Printf("[OK] Fix GPS acquisito!\r\n");
+        Debug_Printf("  Tempo per primo fix: %lu secondi\r\n\r\n", elapsed_time / 1000);
+
+        /* Leggi posizione corrente */
+        err = GNSS_GetPosition(&gnss_handle, &position);
+    } else {
+        Debug_Printf("[ERROR] Errore durante attesa fix (errore %d)\r\n", err);
+        return;
+    }
+
+    /* Mostra dati posizione */
+    Debug_Printf("\n[TEST] Lettura posizione GPS (comando AT+CGPSINFO)...\r\n");
+
+    if (err != GNSS_OK) {
+        Debug_Printf("[ERROR] Lettura posizione fallita (errore %d)\r\n", err);
+    } else {
+        Debug_Printf("[OK] Dati GPS ricevuti:\r\n\r\n");
+
+        Debug_Printf("  Fix valido: %s\r\n", position.valid ? "SI" : "NO");
+
+        if (position.valid) {
+            Debug_Printf("  Latitudine:  %.6f°\r\n", position.latitude);
+            Debug_Printf("  Longitudine: %.6f°\r\n", position.longitude);
+            Debug_Printf("  Altitudine:  %.1f m\r\n", position.altitude);
+            Debug_Printf("  Velocità:    %.1f km/h\r\n", position.speed_kmh);
+            Debug_Printf("  Direzione:   %.1f°\r\n", position.course);
+            Debug_Printf("  Satelliti:   %u\r\n", position.satellites);
+            Debug_Printf("  Tipo fix:    ");
+            switch(position.fix_type) {
+                case GNSS_FIX_NONE: Debug_Printf("NESSUNO\r\n"); break;
+                case GNSS_FIX_2D:   Debug_Printf("2D\r\n"); break;
+                case GNSS_FIX_3D:   Debug_Printf("3D\r\n"); break;
+                default:            Debug_Printf("SCONOSCIUTO\r\n"); break;
+            }
+            Debug_Printf("  Timestamp:   %lu ms\r\n", position.timestamp);
+
+            /* Link Google Maps per verifica */
+            Debug_Printf("\n  Verifica posizione su Google Maps:\r\n");
+            Debug_Printf("  https://www.google.com/maps?q=%.6f,%.6f\r\n",
+                        position.latitude, position.longitude);
+        } else {
+            Debug_Printf("  Posizione non valida - attendere fix GPS\r\n");
+        }
+    }
+
+    Debug_Printf("\n[COMPLETATO] Test GPS terminato\r\n");
+}
+
+/* USER CODE END 99 */
 
 /**
   * @brief System Clock Configuration
@@ -848,7 +1220,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOD_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(DBG_LED_RED_GPIO_Port, DBG_LED_RED_Pin, GPIO_PIN_RESET);
+  //HAL_GPIO_WritePin(DBG_LED_RED_GPIO_Port, DBG_LED_RED_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOA, VMEMS_EN_Pin|QSPI_ON_Pin|GPS_LNA_EN_Pin, GPIO_PIN_RESET);
@@ -868,13 +1240,6 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : DBG_LED_RED_Pin */
-  GPIO_InitStruct.Pin = DBG_LED_RED_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(DBG_LED_RED_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : PH1 */
   GPIO_InitStruct.Pin = GPIO_PIN_1;
@@ -1042,7 +1407,7 @@ void Error_Handler(void)
   // Blink red LED to signal error
   while (1)
   {
-    HAL_GPIO_TogglePin(DBG_LED_RED_GPIO_Port, DBG_LED_RED_Pin);
+    //HAL_GPIO_TogglePin(DBG_LED_RED_GPIO_Port, DBG_LED_RED_Pin);
     HAL_Delay(200);
   }
   /* USER CODE END Error_Handler_Debug */

@@ -425,6 +425,72 @@ bool Orion_I2C_IsDeviceReady(OrionI2C_t *i2c, uint8_t dev_addr)
     return HAL_I2C_IsDeviceReady(i2c->hi2c, dev_addr << 1, 3, i2c->timeout) == HAL_OK;
 }
 
+/* --- Gestione ADC --- */
+
+/**
+ * @brief  Legge il valore ADC dal pin batteria (PA1 - ADC1_IN6)
+ * @param  adc_value: Puntatore dove salvare il valore ADC letto
+ * @retval HAL_StatusTypeDef
+ */
+HAL_StatusTypeDef Orion_ADC_ReadBattery(uint32_t *adc_value)
+{
+    if (adc_value == NULL) {
+        return HAL_ERROR;
+    }
+
+    /* Avvia conversione ADC */
+    if (HAL_ADC_Start(&hadc1) != HAL_OK) {
+        return HAL_ERROR;
+    }
+
+    /* Attendi fine conversione (timeout 10ms) */
+    if (HAL_ADC_PollForConversion(&hadc1, 10) != HAL_OK) {
+        HAL_ADC_Stop(&hadc1);
+        return HAL_ERROR;
+    }
+
+    /* Leggi valore convertito */
+    *adc_value = HAL_ADC_GetValue(&hadc1);
+
+    /* Ferma ADC */
+    HAL_ADC_Stop(&hadc1);
+
+    return HAL_OK;
+}
+
+/**
+ * @brief  Converte il valore ADC grezzo in tensione della batteria
+ * @param  adc_value: Valore ADC grezzo (0-4095)
+ * @retval Tensione in Volt (float)
+ * @note   Formula di conversione da calibrare con coefficienti reali
+ *         Attualmente usa Vref = 3.3V e risoluzione 12-bit
+ */
+float Orion_ADC_ConvertToVoltage(uint32_t adc_value)
+{
+    /* TODO: Inserire qui i coefficienti di conversione reali forniti dall'utente
+     *
+     * Esempio generico (da sostituire):
+     * - ADC a 12-bit: 0-4095
+     * - Vref = 3.3V
+     * - Se c'è un partitore resistivo, bisogna moltiplicare per il fattore di scala
+     *
+     * Formula base: V = (adc_value / 4095.0f) * Vref * fattore_partitore
+     */
+
+    const float ADC_RESOLUTION = 4095.0f;  /* 12-bit ADC */
+    const float VREF = 3.3f;               /* Tensione di riferimento ADC */
+
+    /* PLACEHOLDER: Sostituire con la formula corretta quando disponibili i coefficienti */
+    float voltage = (adc_value / ADC_RESOLUTION) * VREF;
+
+    /* Se c'è un partitore resistivo, moltiplicare per il fattore:
+     * float voltage = ((adc_value / ADC_RESOLUTION) * VREF) * fattore_partitore;
+     * Esempio: fattore_partitore = (R1 + R2) / R2
+     */
+
+    return voltage;
+}
+
 /* --- Gestione Timer e Delay --- */
 
 /**

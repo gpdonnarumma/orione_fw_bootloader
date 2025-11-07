@@ -121,7 +121,7 @@
 #define CLI_BUFFER_SIZE       256
 #define MODEM_BUFFER_SIZE     1028
 #define GNSS_BUFFER_SIZE      512
-#define JPEG_BUFFER_SIZE      12535        // 32KB per immagini
+
 /* Dimensioni buffer */
 #define JSON_BUFFER_SIZE        512
 #define GPS_JSON_BUFFER_SIZE    1024
@@ -134,10 +134,6 @@
 /* ==================================================================== */
 /*                          CONFIGURAZIONI GPIO                        */
 /* ==================================================================== */
-
-/* LED Debug */
-#define LED_RED_PORT          GPIOH
-#define LED_RED_PIN           GPIO_PIN_0
 
 /* Power Control */
 #define VMEMS_EN_PORT         GPIOA        // Alimentazione sensori MEMS
