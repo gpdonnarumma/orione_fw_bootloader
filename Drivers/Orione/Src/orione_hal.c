@@ -303,6 +303,12 @@ HAL_StatusTypeDef Orion_UART_ReceiveLine(OrionUART_t *uart, char *buffer, uint16
 void Orion_UART_Clear(OrionUART_t *uart)
 {
     if (uart != NULL) {
+    	while(Orion_UART_DataAvailable(uart))
+    	{
+    		uint8_t dummy = 0;
+    		Orion_UART_Receive(uart,&dummy,1,100);
+    		HAL_Delay(10);
+    	}
         uart->rx_index = 0;
         uart->rx_complete = false;
         memset(uart->rx_buffer, 0, UART_BUFFER_SIZE);

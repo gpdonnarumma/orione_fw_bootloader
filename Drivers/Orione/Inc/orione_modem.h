@@ -264,6 +264,59 @@ modem_error_t Modem_GetSIMInfo(modem_handle_t *handle, modem_sim_info_t *info);
 modem_error_t Modem_HTTPPost(modem_handle_t *handle, const char *url,
                              const char *json_data, uint16_t *response_code);
 
+/**
+ * @brief Invia dati JSON via HTTP POST utilizzando connessione TCP raw
+ *
+ * Questa funzione implementa il protocollo HTTP manualmente sopra TCP,
+ * permettendo di bypassare le limitazioni HTTPS del modem A7663E.
+ *
+ * ATTENZIONE: Anche se l'URL specifica https://, la connessione TCP
+ * sulla porta 443 NON sarà cifrata (no TLS/SSL). Funziona solo con
+ * server che accettano connessioni in chiaro.
+ *
+ * @param handle Handle del modem
+ * @param url URL completo (http:// o https://)
+ * @param json_data Stringa JSON da inviare
+ * @param response_code Puntatore per codice risposta HTTP (output)
+ * @return MODEM_OK se successo
+ *
+ * @note La porta viene determinata automaticamente:
+ *       - http:// -> porta 80
+ *       - https:// -> porta 443 (ma senza TLS!)
+ *
+ * @example
+ * uint16_t response_code;
+ * modem_error_t err = Modem_HTTPPostViaTCP(&modem,
+ *                                          "http://api.example.com/data",
+ *                                          "{\"temperature\":25.3}",
+ *                                          &response_code);
+ * if (err == MODEM_OK && response_code == 200) {
+ *     // Successo!
+ * }
+ */
+modem_error_t Modem_HTTPPostViaTCP(modem_handle_t *handle, const char *url,
+                                   const char *json_data, uint16_t *response_code);
+
+/**
+ * @brief  Inizializza il servizio HTTPS con configurazione SSL/TLS
+ * @param  handle: Puntatore all'handle del modem
+ * @retval modem_error_t: MODEM_OK se successo
+ */
+modem_error_t Modem_InitHTTPS(modem_handle_t *handle);
+
+/**
+ * @brief  Invia HTTP POST tramite SSL/TLS
+ * @param  handle: Puntatore all'handle del modem
+ * @param  url: URL completo (es. "https://example.com/api/data")
+ * @param  json_data: Stringa JSON da inviare
+ * @param  response_code: Puntatore per codice risposta HTTP (output)
+ * @retval modem_error_t: MODEM_OK se successo
+ */
+modem_error_t Modem_HTTPPostViaSSL(modem_handle_t *handle,
+                                   const char *url,
+                                   const char *json_data,
+                                   uint16_t *response_code);
+
 /* --- Gestione SMS --- */
 
 /**

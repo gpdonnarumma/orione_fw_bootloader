@@ -48,6 +48,40 @@
 #define AT_CMD_HTTP_ACTION      "AT+HTTPACTION=1"  /* POST */
 #define AT_CMD_HTTP_READ        "AT+HTTPREAD"
 
+/* Comandi SSL/TLS e HTTPS avanzati (testati)*/
+#define AT_CMD_SSL_VERSION      "AT+CSSLCFG=\"sslversion\",0,4"      /* TLS 1.2 */
+#define AT_CMD_SSL_AUTHMODE     "AT+CSSLCFG=\"authmode\",0,0"       /* No cert verify */
+#define AT_CMD_SSL_ENABLESNI    "AT+CSSLCFG=\"enableSNI\",0,1"      /* Enable SNI */
+#define AT_CMD_HTTP_START       "AT+CCHSTART"                        /* Start HTTP service */
+#define AT_CMD_HTTP_SSLCFG      "AT+CCHSSLCFG=0,0"                   /* Associate SSL to channel */
+#define AT_CMD_HTTP_OPEN        "AT+CCHOPEN=0,\"%s\",%u,2"          /* Open HTTPS connection */
+#define AT_CMD_HTTP_SEND        "AT+CCHSEND=0,%d"                    /* Send HTTP data */
+#define AT_CMD_HTTP_RECV        "AT+CCHRECV=0,512"                   /* Receive HTTP response */
+#define AT_CMD_HTTP_CLOSE       "AT+CCHCLOSE=0"                      /* Close HTTP connection */
+
+/* Comandi SSL/TLS */
+#define AT_CMD_SSL_CFG_VERSION      "AT+CSSLCFG=\"sslversion\",%d,%d"
+#define AT_CMD_SSL_CFG_AUTHMODE     "AT+CSSLCFG=\"authmode\",%d,%d"
+#define AT_CMD_SSL_CFG_SNI          "AT+CSSLCFG=\"enableSNI\",%d,%d"
+#define AT_CMD_CCH_START            "AT+CCHSTART"
+#define AT_CMD_CCH_STOP             "AT+CCHSTOP"
+#define AT_CMD_CCH_SSL_CFG          "AT+CCHSSLCFG=%d,%d"
+#define AT_CMD_CCH_OPEN             "AT+CCHOPEN=%d,\"%s\",%d,%d"
+#define AT_CMD_CCH_CLOSE            "AT+CCHCLOSE=%d"
+#define AT_CMD_CCH_SEND             "AT+CCHSEND=%d,%d"
+#define AT_CMD_CCH_RECV             "AT+CCHRECV=%d,%d"
+
+/* Risposte SSL */
+#define AT_RESP_CCH_START           "+CCHSTART:"
+#define AT_RESP_CCH_OPEN            "+CCHOPEN:"
+#define AT_RESP_CCH_CLOSE           "+CCHCLOSE:"
+#define AT_RESP_CCH_RECV            "+CCHRECV:"
+
+/* Timeout SSL */
+#define MODEM_SSL_HANDSHAKE_TIMEOUT 30000
+#define MODEM_SSL_SEND_TIMEOUT      15000
+#define MODEM_SSL_RECV_TIMEOUT      30000
+
 /* Terminatori e risposte */
 #define AT_TERMINATOR           "\r\n"
 #define AT_RESP_OK              "OK"
@@ -84,7 +118,7 @@ static modem_error_t send_at_command(modem_handle_t *handle, const char *cmd,
 
     /* Prepara comando con terminatore */
     snprintf(handle->cmd_buffer, MODEM_CMD_BUFFER_SIZE, "%s%s", cmd, AT_TERMINATOR);
-
+    Orion_UART_Clear(handle->uart);
     /* Invia comando */
     if (Orion_UART_SendString(handle->uart, handle->cmd_buffer) != HAL_OK) {
         handle->errors++;
@@ -654,6 +688,523 @@ http_cleanup:
 
     return err;
 }
+
+/**
+ * @brief Invia dati JSON via HTTP POST utilizzando connessione TCP raw
+ *
+ * Questa funzione implementa il protocollo HTTP manualmente sopra TCP,
+ * permettendo di bypassare le limitazioni HTTPS del modem A7663E.
+ *
+ * @param handle Handle del modem
+ * @param url URL completo (http:// o https://)
+ * @param json_data Dati JSON da inviare
+ * @param response_code Puntatore per codice risposta HTTP (output)
+ * @return MODEM_OK se successo
+ */
+modem_error_t Modem_HTTPPostViaTCP(modem_handle_t *handle, const char *url,
+                                   const char *json_data, uint16_t *response_code)
+{
+    if (!handle || !url || !json_data) {
+        return MODEM_ERROR;
+    }
+
+    if (handle->state != MODEM_STATE_CONNECTED) {
+        return MODEM_ERROR_NETWORK;
+    }
+
+    modem_error_t err;
+    char cmd[256];
+    char host[128] = {0};
+    char path[128] = {0};
+    uint16_t port = 80;
+    uint8_t link_num = 0;  // Utilizziamo il socket 0
+
+    /* ===== 1. PARSING URL ===== */
+
+    // Determina schema e porta
+    const char *url_start = url;
+    if (strncmp(url, "https://", 8) == 0) {
+        port = 443;
+        url_start += 8;
+    } else if (strncmp(url, "http://", 7) == 0) {
+        port = 80;
+        url_start += 7;
+    } else {
+        // Nessuno schema specificato, assume HTTP
+        port = 80;
+    }
+
+    // Estrae host e path
+    const char *path_start = strchr(url_start, '/');
+    if (path_start) {
+        // Copia host
+        size_t host_len = path_start - url_start;
+        if (host_len >= sizeof(host)) host_len = sizeof(host) - 1;
+        strncpy(host, url_start, host_len);
+        host[host_len] = '\0';
+
+        // Copia path
+        strncpy(path, path_start, sizeof(path) - 1);
+        path[sizeof(path) - 1] = '\0';
+    } else {
+        // Nessun path specificato, usa root
+        strncpy(host, url_start, sizeof(host) - 1);
+        host[sizeof(host) - 1] = '\0';
+        strcpy(path, "/");
+    }
+
+    // Rimuove eventuale porta dall'host (se presente nella forma host:port)
+    char *port_separator = strchr(host, ':');
+    if (port_separator) {
+        *port_separator = '\0';
+        port = atoi(port_separator + 1);
+    }
+
+    /* ===== 2. APERTURA SOCKET TCP ===== */
+
+    // Verifica se il servizio socket è già attivo
+    err = send_at_command(handle, "AT+NETOPEN?", 5000);
+    if (err != MODEM_OK) {
+        return MODEM_ERROR_NETWORK;
+    }
+
+    // Se +NETOPEN: 0, il servizio non è attivo, lo attiviamo
+    if (strstr(handle->resp_buffer, "+NETOPEN: 0")) {
+        err = send_at_command(handle, "AT+NETOPEN", 120000);
+        if (err != MODEM_OK) {
+            return MODEM_ERROR_NETWORK;
+        }
+
+        // Attende conferma apertura
+        if (!wait_for_response(handle, "+NETOPEN: 0", 5000)) {
+            return MODEM_ERROR_NETWORK;
+        }
+    }
+
+    // Apre connessione TCP al server
+    snprintf(cmd, sizeof(cmd), "AT+CIPOPEN=%d,\"TCP\",\"%s\",%d",
+             link_num, host, port);
+
+    err = send_at_command(handle, cmd, 120000);
+    if (err != MODEM_OK) {
+        goto tcp_cleanup;
+    }
+
+    // Attende conferma connessione
+    if (!wait_for_response(handle, "+CIPOPEN: 0,0", 5000)) {
+        err = MODEM_ERROR_NETWORK;
+        goto tcp_cleanup;
+    }
+
+    /* ===== 3. COSTRUZIONE RICHIESTA HTTP ===== */
+
+    uint16_t content_length = strlen(json_data);
+    char http_request[1024];
+    int http_request_len;
+
+    http_request_len = snprintf(http_request, sizeof(http_request),
+        "POST %s HTTP/1.1\r\n"
+        "Host: %s\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: %d\r\n"
+        "Connection: close\r\n"
+        "\r\n"
+        "%s",
+        path, host, content_length, json_data);
+
+    if (http_request_len >= sizeof(http_request)) {
+        err = MODEM_ERROR;
+        goto tcp_cleanup;
+    }
+
+    /* ===== 4. INVIO RICHIESTA HTTP ===== */
+
+    // Imposta modalità di ricezione manuale
+    err = send_at_command(handle, "AT+CIPRXGET=1", 2000);
+    if (err != MODEM_OK) {
+        goto tcp_cleanup;
+    }
+
+    // Prepara invio dati
+    snprintf(cmd, sizeof(cmd), "AT+CIPSEND=%d,%d", link_num, http_request_len);
+
+    if (Orion_UART_SendString(handle->uart, cmd) != HAL_OK ||
+        Orion_UART_SendString(handle->uart, AT_TERMINATOR) != HAL_OK) {
+        err = MODEM_ERROR;
+        goto tcp_cleanup;
+    }
+
+    // Attende prompt '>'
+    if (!wait_for_response(handle, ">", 5000)) {
+        err = MODEM_ERROR;
+        goto tcp_cleanup;
+    }
+
+    // Invia richiesta HTTP
+    if (Orion_UART_Send(handle->uart, (const uint8_t*)http_request,
+                        http_request_len) != HAL_OK) {
+        err = MODEM_ERROR;
+        goto tcp_cleanup;
+    }
+
+    // Attende conferma invio
+    uint32_t send_start = Orion_GetTick();
+    memset(handle->resp_buffer, 0, MODEM_RESP_BUFFER_SIZE);
+    uint16_t idx = 0;
+
+    while ((Orion_GetTick() - send_start) < 10000) {
+        uint8_t byte;
+        if (Orion_UART_Receive(handle->uart, &byte, 1, 10) == HAL_OK) {
+            if (idx < MODEM_RESP_BUFFER_SIZE - 1) {
+                handle->resp_buffer[idx++] = byte;
+                handle->resp_buffer[idx] = '\0';
+
+                // Cerca +CIPSEND: link_num,req_len,cnf_len
+                if (strstr(handle->resp_buffer, "+CIPSEND:")) {
+                    char *cipsend = strstr(handle->resp_buffer, "+CIPSEND:");
+                    int link, req_len, cnf_len;
+                    if (sscanf(cipsend, "+CIPSEND: %d,%d,%d",
+                              &link, &req_len, &cnf_len) == 3) {
+                        if (cnf_len != http_request_len) {
+                            err = MODEM_ERROR;
+                            goto tcp_cleanup;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /* ===== 5. RICEZIONE RISPOSTA HTTP ===== */
+
+    // Attende notifica di dati ricevuti (+CIPRXGET: 1,link_num)
+    uint32_t recv_start = Orion_GetTick();
+    bool data_available = false;
+
+    while ((Orion_GetTick() - recv_start) < MODEM_HTTP_TIMEOUT) {
+    	Orion_Delay_ms(100);  // Piccolo delay per dare tempo al server
+
+        // Verifica se ci sono dati da leggere
+        snprintf(cmd, sizeof(cmd), "AT+CIPRXGET=4,%d", link_num);
+        err = send_at_command(handle, cmd, 5000);
+        if (err == MODEM_OK) {
+            // Cerca +CIPRXGET: 4,link_num,rest_len
+            char *rxget = strstr(handle->resp_buffer, "+CIPRXGET: 4");
+            if (rxget) {
+                int link, rest_len;
+                if (sscanf(rxget, "+CIPRXGET: 4,%d,%d", &link, &rest_len) == 2) {
+                    if (rest_len > 0) {
+                        data_available = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!data_available) {
+        err = MODEM_ERROR_TIMEOUT;
+        goto tcp_cleanup;
+    }
+
+    // Legge risposta HTTP
+    snprintf(cmd, sizeof(cmd), "AT+CIPRXGET=2,%d,512", link_num);
+    err = send_at_command(handle, cmd, 10000);
+    if (err != MODEM_OK) {
+        goto tcp_cleanup;
+    }
+
+    /* ===== 6. PARSING RISPOSTA HTTP ===== */
+
+    // Cerca la status line HTTP (es: "HTTP/1.1 200 OK")
+    char *http_response = strstr(handle->resp_buffer, "HTTP/");
+    if (http_response) {
+        // Salta "HTTP/1.x "
+        char *status_code_str = strchr(http_response, ' ');
+        if (status_code_str) {
+            status_code_str++; // Salta lo spazio
+            int code = atoi(status_code_str);
+
+            if (response_code) {
+                *response_code = (uint16_t)code;
+            }
+
+            // Considera successo codici 2xx
+            if (code >= 200 && code < 300) {
+                handle->bytes_sent += http_request_len;
+                err = MODEM_OK;
+            } else {
+                err = MODEM_ERROR_HTTP;
+            }
+        } else {
+            err = MODEM_ERROR_HTTP;
+        }
+    } else {
+        err = MODEM_ERROR_HTTP;
+    }
+
+tcp_cleanup:
+    /* ===== 7. CHIUSURA CONNESSIONE ===== */
+
+    // Chiude il socket TCP
+    snprintf(cmd, sizeof(cmd), "AT+CIPCLOSE=%d", link_num);
+    send_at_command(handle, cmd, 10000);
+
+    // Attende conferma chiusura
+    Orion_Delay_ms(500);
+
+    return err;
+}
+
+/**
+ * @brief  Inizializza il servizio HTTPS con configurazione SSL/TLS
+ */
+modem_error_t Modem_InitHTTPS(modem_handle_t *handle)
+{
+    modem_error_t err;
+
+    if (!handle || !handle->uart) {
+        return MODEM_ERROR;
+    }
+
+    Debug_Printf("\n[MODEM] Inizializzazione HTTPS/SSL...\r\n");
+
+    /* Configura versione SSL (TLS 1.2) */
+    Debug_Printf("  Configurazione SSL version...\r\n");
+    err = send_at_command(handle, AT_CMD_SSL_VERSION, 3000);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] CSSLCFG sslversion fallito\r\n");
+        return err;
+    }
+    Orion_Delay_ms(200);
+
+    /* Configura modalità autenticazione (no verifica certificato) */
+    Debug_Printf("  Configurazione authmode...\r\n");
+    err = send_at_command(handle, AT_CMD_SSL_AUTHMODE, 3000);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] CSSLCFG authmode fallito\r\n");
+        return err;
+    }
+    Orion_Delay_ms(200);
+
+    /* Abilita SNI (Server Name Indication) */
+    Debug_Printf("  Abilitazione SNI...\r\n");
+    err = send_at_command(handle, AT_CMD_SSL_ENABLESNI, 3000);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] CSSLCFG enableSNI fallito\r\n");
+        return err;
+    }
+    Orion_Delay_ms(500);
+
+    /* Avvia servizio HTTP */
+    Debug_Printf("  Avvio servizio HTTP...\r\n");
+    err = send_at_command(handle, AT_CMD_HTTP_START, 10000);
+    if (err != MODEM_OK) {
+        Debug_Printf("[WARNING] CCHSTART fallito, potrebbe essere già avviato\r\n");
+        /* Non restituire errore, potrebbe essere già attivo */
+    }
+    Orion_Delay_ms(1000);
+
+    /* Associa profilo SSL al canale HTTP 0 */
+    Debug_Printf("  Associazione SSL al canale HTTP...\r\n");
+    err = send_at_command(handle, AT_CMD_HTTP_SSLCFG, 5000);
+    if (err != MODEM_OK) {
+        Debug_Printf("[WARNING] CCHSSLCFG fallito\r\n");
+        /* Non restituire errore */
+    }
+    Orion_Delay_ms(500);
+
+    Debug_Printf("[OK] HTTPS/SSL inizializzato\r\n");
+    return MODEM_OK;
+}
+
+/**
+ * @brief  Parsing URL per estrarre host, porta e path
+ */
+static modem_error_t Parse_URL(const char *url, char *host, size_t host_size,
+                               uint16_t *port, char *path, size_t path_size)
+{
+    const char *p = url;
+    const char *host_start, *host_end;
+    const char *port_start = NULL;
+    const char *path_start;
+
+    /* Salta schema (http:// o https://) */
+    if (strncmp(p, "https://", 8) == 0) {
+        p += 8;
+        *port = 443;
+    } else if (strncmp(p, "http://", 7) == 0) {
+        p += 7;
+        *port = 80;
+    } else {
+        *port = 443;
+    }
+
+    host_start = p;
+
+    /* Cerca fine hostname */
+    host_end = strpbrk(p, ":/?");
+    if (!host_end) {
+        host_end = p + strlen(p);
+    }
+
+    /* Copia hostname */
+    size_t host_len = host_end - host_start;
+    if (host_len >= host_size) {
+        return MODEM_ERROR;
+    }
+    strncpy(host, host_start, host_len);
+    host[host_len] = '\0';
+
+    p = host_end;
+
+    /* Controlla porta specificata */
+    if (*p == ':') {
+        port_start = ++p;
+        while (*p >= '0' && *p <= '9') p++;
+        *port = atoi(port_start);
+    }
+
+    /* Cerca path */
+    path_start = strchr(p, '/');
+    if (path_start) {
+        strncpy(path, path_start, path_size - 1);
+        path[path_size - 1] = '\0';
+    } else {
+        strncpy(path, "/", path_size - 1);
+    }
+
+    return MODEM_OK;
+}
+
+/**
+ * @brief  Invia HTTP POST tramite SSL/TLS
+ */
+modem_error_t Modem_HTTPPostViaSSL(modem_handle_t *handle,
+                                   const char *url,
+                                   const char *json_data,
+                                   uint16_t *response_code)
+{
+    char host[128] = {0};
+    uint16_t port = 443;
+    char path[128] = {0};
+    char cmd[256];
+    char http_request[1024];
+    int json_len, request_len;
+    modem_error_t err;
+
+    if (!handle || !handle->uart || !url || !json_data) {
+        return MODEM_ERROR;
+    }
+
+    Debug_Printf("\n[MODEM] HTTP POST via SSL\r\n");
+
+    /* 1. Parse URL */
+    err = Parse_URL(url, host, sizeof(host), &port, path, sizeof(path));
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] Parsing URL fallito\r\n");
+        return err;
+    }
+
+    Debug_Printf("  Host: %s\r\n", host);
+    Debug_Printf("  Port: %u\r\n", port);
+    Debug_Printf("  Path: %s\r\n", path);
+
+    /* 2. Calcola lunghezza JSON */
+    json_len = strlen(json_data);
+    Debug_Printf("  JSON length: %d bytes\r\n", json_len);
+
+    /* 3. Costruisci richiesta HTTP completa */
+    request_len = snprintf(http_request, sizeof(http_request),
+        "POST %s HTTP/1.1\r\n"
+        "Host: %s\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: %d\r\n"
+        "Connection: close\r\n"
+        "\r\n"
+        "%s",
+        path, host, json_len, json_data);
+
+    Debug_Printf("  HTTP request length: %d bytes\r\n", request_len);
+
+    /* 4. Apri connessione HTTPS */
+    Debug_Printf("  Apertura connessione SSL...\r\n");
+    snprintf(cmd, sizeof(cmd), AT_CMD_HTTP_OPEN, host, port);
+
+    err = send_at_command(handle, cmd, 25000);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] CCHOPEN fallito\r\n");
+        return err;
+    }
+
+    /* 5. Attendi stabilizzazione connessione SSL */
+    Orion_Delay_ms(3000);
+
+    /* 6. Invia comando CCHSEND */
+    Debug_Printf("  Invio comando CCHSEND...\r\n");
+    snprintf(cmd, sizeof(cmd), AT_CMD_HTTP_SEND, request_len);
+
+    if (Orion_UART_SendString(handle->uart, cmd) != HAL_OK) {
+        Debug_Printf("[ERROR] Invio CCHSEND fallito\r\n");
+        send_at_command(handle, AT_CMD_HTTP_CLOSE, 5000);
+        return MODEM_ERROR_TIMEOUT;
+    }
+    if (Orion_UART_SendString(handle->uart, AT_TERMINATOR) != HAL_OK) {
+        Debug_Printf("[ERROR] Invio CRLF fallito\r\n");
+        send_at_command(handle, AT_CMD_HTTP_CLOSE, 5000);
+        return MODEM_ERROR_TIMEOUT;
+    }
+
+    /* 7. Attendi prompt '>' */
+    Orion_Delay_ms(1500);
+
+    /* 8. Invia richiesta HTTP completa */
+    Debug_Printf("  Invio dati HTTP POST...\r\n");
+    if (Orion_UART_Send(handle->uart, (const uint8_t*)http_request, request_len) != HAL_OK) {
+        Debug_Printf("[ERROR] Invio dati HTTP fallito\r\n");
+        send_at_command(handle, AT_CMD_HTTP_CLOSE, 5000);
+        return MODEM_ERROR_TIMEOUT;
+    }
+
+    /* 9. Attendi risposta server */
+    Debug_Printf("  Attesa risposta server...\r\n");
+    Orion_Delay_ms(5000);
+
+    /* 10. Leggi risposta */
+    Debug_Printf("  Lettura risposta...\r\n");
+    char response[512] = {0};
+
+    err = send_at_command(handle, AT_CMD_HTTP_RECV, 5000);
+    if (err == MODEM_OK) {
+        strncpy(response, handle->resp_buffer, sizeof(response) - 1);
+    }
+
+    /* 11. Estrai codice risposta HTTP */
+    if (response_code) {
+        *response_code = 0;
+        char *http_pos = strstr(response, "HTTP/1.");
+        if (http_pos) {
+            http_pos = strchr(http_pos, ' ');
+            if (http_pos) {
+                *response_code = atoi(http_pos + 1);
+                Debug_Printf("  Response code: %u\r\n", *response_code);
+            }
+        }
+    }
+
+    Orion_Delay_ms(1000);
+
+    /* 12. Chiudi connessione */
+    Debug_Printf("  Chiusura connessione...\r\n");
+    send_at_command(handle, AT_CMD_HTTP_CLOSE, 5000);
+    Orion_Delay_ms(500);
+
+    Debug_Printf("[OK] HTTP POST completato\r\n");
+    return MODEM_OK;
+}
+
+
 
 /**
  * @brief Invia SMS

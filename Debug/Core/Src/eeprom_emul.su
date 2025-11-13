@@ -1,0 +1,12 @@
+../Core/Src/eeprom_emul.c:39:22:EEPROM_Init	80	static
+../Core/Src/eeprom_emul.c:71:22:EEPROM_LoadSettings	24	static
+../Core/Src/eeprom_emul.c:97:22:EEPROM_SaveSettings	88	static
+../Core/Src/eeprom_emul.c:134:22:EEPROM_EraseAll	8	static
+../Core/Src/eeprom_emul.c:149:6:EEPROM_LoadDefaults	16	static
+../Core/Src/eeprom_emul.c:168:6:EEPROM_ValidateSettings	16	static
+../Core/Src/eeprom_emul.c:192:10:EEPROM_CalculateCRC	24	static
+../Core/Src/eeprom_emul.c:220:17:CRC16_CCITT	32	static
+../Core/Src/eeprom_emul.c:244:29:EEPROM_ErasePage	48	static
+../Core/Src/eeprom_emul.c:284:29:EEPROM_WritePage	32	static
+../Core/Src/eeprom_emul.c:317:29:EEPROM_ReadPage	16	static
+../Core/Src/eeprom_emul.c:334:17:EEPROM_FindValidPage	80	static

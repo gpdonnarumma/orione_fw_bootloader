@@ -50,7 +50,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 /* Private defines -----------------------------------------------------------*/
-#define TEST_ENDPOINT_URL    "http://www.beesmart.cloud/oe/orione/data.php"
+#define TEST_ENDPOINT_URL    "https://www.beesmart.cloud/oe/orione/data.php"
 #define TEST_APN             "iot.windtre"      // Configurare con il proprio APN
 #define TEST_APN_USER        ""                 // Username se richiesto
 #define TEST_APN_PASS        ""                 // Password se richiesta
@@ -345,11 +345,12 @@ static void Test_Init(void)
 /**
  * @brief  Test 1: Lettura sensori
  */
+sensors_tilt_data_t tilt_data;
+sensors_temp_data_t temp_data;
+
 static void Test_Sensors(void)
 {
     sensors_error_t err;
-    sensors_tilt_data_t tilt_data;
-    sensors_temp_data_t temp_data;
 
     Debug_Printf("\n[TEST] Accensione sensori...\r\n");
 
@@ -416,7 +417,7 @@ static void Test_Modem(void)
         return;
     }
     Debug_Printf("[OK] Modem acceso e inizializzato\r\n");
-
+    HAL_Delay(2000);
     /* Leggi IMEI (ID univoco dispositivo) */
     Debug_Printf("\n[TEST] Lettura IMEI dispositivo...\r\n");
     err = Modem_GetIMEI(&modem_handle, imei);
@@ -470,14 +471,28 @@ static void Test_Modem(void)
 
     /* Prepara JSON di test */
     snprintf(test_json, sizeof(test_json),
-             "{\"id\":\"%s\",\"test\":\"connection\",\"timestamp\":%lu}",
-             imei, HAL_GetTick());
+             "{\"id\":\"%s\",\"test\":\"connection\",\"xtilt\":\"%.2f\",\"ytilt\":\"%.2f\",\"temperature\":\"%.2f\",\"timestamp\":%lu}",
+             imei,
+			 tilt_data.tilt_x_deg,
+			 tilt_data.tilt_y_deg,
+			 temp_data.temperature_c,
+			 HAL_GetTick());
 
     Debug_Printf("  JSON: %s\r\n", test_json);
 
+    /* Dopo Modem_ConnectNetwork e prima di HTTP POST, aggiungi: */
+
+    /* Inizializza HTTPS/SSL */
+    Debug_Printf("\n[TEST] Inizializzazione HTTPS...\r\n");
+    err = Modem_InitHTTPS(&modem_handle);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] Inizializzazione HTTPS fallita (errore %d)\r\n", err);
+        return;
+    }
+    Debug_Printf("[OK] HTTPS inizializzato\r\n");
+
     /* Invia HTTP POST */
-    err = Modem_HTTPPost(&modem_handle, TEST_ENDPOINT_URL,
-                         test_json, &response_code);
+    err = Modem_HTTPPostViaSSL(&modem_handle, TEST_ENDPOINT_URL, test_json, &response_code);
 
     if (err != MODEM_OK) {
         Debug_Printf("[ERROR] HTTP POST fallito (errore %d)\r\n", err);
