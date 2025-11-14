@@ -8,6 +8,7 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "orione_gnss.h"
+#include "main.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -15,10 +16,10 @@
 /* Private defines -----------------------------------------------------------*/
 
 /* Comandi AT per GNSS */
-#define AT_CMD_GPS_POWER_ON     "AT+CGPS=1"        /* Accende GPS */
-#define AT_CMD_GPS_POWER_OFF    "AT+CGPS=0"        /* Spegne GPS */
-#define AT_CMD_GPS_STATUS       "AT+CGPS?"         /* Stato GPS */
-#define AT_CMD_GPS_INFO         "AT+CGPSINFO"      /* Info posizione */
+#define AT_CMD_GPS_POWER_ON     "AT+CGNSSPWR=1"        /* Accende GPS */
+#define AT_CMD_GPS_POWER_OFF    "AT+CGNSSPWR=0"        /* Spegne GPS */
+#define AT_CMD_GPS_STATUS       "AT+CGNSS?"         /* Stato GPS */
+#define AT_CMD_GPS_INFO         "AT+CGNSSINFO"      /* Info posizione */
 #define AT_CMD_GPS_RESET        "AT+CGPSRST=0"     /* Cold reset */
 #define AT_CMD_GPS_NMEA_ON      "AT+CGPSOUT=1"     /* Abilita output NMEA */
 #define AT_CMD_GPS_NMEA_OFF     "AT+CGPSOUT=0"     /* Disabilita output NMEA */
@@ -59,9 +60,46 @@ static gnss_error_t send_gps_command(gnss_handle_t *handle, const char *cmd,
 }
 
 /**
- * @brief Parse risposta AT+CGPSINFO
- * Formato: +CGPSINFO: [lat],[N/S],[lon],[E/W],[date],[UTC time],[alt],[speed],[course]
- * Esempio: +CGPSINFO: 4145.8912,N,01229.1234,E,231124,101530.0,545.4,0.0,180.0
+ * @brief Converte coordinate da formato NMEA (ddmm.mmmmmm) a gradi decimali
+ *
+ * @param nmea_coord Coordinata in formato ddmm.mmmmmm (es: 4036.9689994)
+ * @param direction Direzione: 'N', 'S', 'E', 'W'
+ * @return double Coordinata in gradi decimali
+ *
+ * Esempio:
+ *   Input:  4036.9689994, 'N'
+ *   Output: 40.616149990 (gradi decimali)
+ */
+static double nmea_to_decimal(double nmea_coord, char direction)
+{
+    /* Separa gradi e minuti
+     * Per latitudine: ddmm.mmmmmm -> dd + mm.mmmmmm/60
+     * Per longitudine: dddmm.mmmmmm -> ddd + mm.mmmmmm/60
+     */
+    int degrees = (int)(nmea_coord / 100);  // Parte intera divisa per 100
+    double minutes = nmea_coord - (degrees * 100);  // Parte decimale
+
+    double decimal = degrees + (minutes / 60.0);
+
+    /* Applica segno in base alla direzione */
+    if (direction == 'S' || direction == 'W') {
+        decimal = -decimal;
+    }
+
+    return decimal;
+}
+
+/**
+ * @brief Parse risposta AT+CGNSSINFO
+ *
+ * Formato REALE (A7663E):
+ * +CGNSSINFO: <mode>,<GPS-SVs>,<GLONASS-SVs>,<lat>,<N/S>,<log>,<E/W>,<date>,<UTC-time>,...
+ *
+ * Esempio reale:
+ * 3,09,07,40.6161575,N,14.9688263,E,131125,174027.000,117.80,0.073,0.00,1.17,0.75,0.89,15
+ *
+ * NOTA: Le coordinate arrivano GIÀ in gradi decimali (40.6161575° N, 14.9688263° E)
+ *       NON serve conversione da formato NMEA!
  */
 static gnss_error_t parse_gps_info(const char *response, gnss_position_t *position)
 {
@@ -73,13 +111,13 @@ static gnss_error_t parse_gps_info(const char *response, gnss_position_t *positi
     memset(position, 0, sizeof(gnss_position_t));
     position->valid = false;
 
-    /* Cerca inizio dati GPS */
-    const char *start = strstr(response, "+CGPSINFO:");
+    /* Cerca inizio dati GNSS */
+    const char *start = strstr(response, "+CGNSSINFO:");
     if (!start) {
         return GNSS_ERROR_NO_FIX;
     }
 
-    start += strlen("+CGPSINFO:");
+    start += strlen("+CGNSSINFO:");
     while (*start == ' ') start++;
 
     /* Se la risposta è vuota o contiene solo virgole, non c'è fix */
@@ -87,32 +125,112 @@ static gnss_error_t parse_gps_info(const char *response, gnss_position_t *positi
         return GNSS_ERROR_NO_FIX;
     }
 
-    /* Parse dei campi */
-    char lat_str[16], lat_dir;
-    char lon_str[16], lon_dir;
-    char date_str[8], time_str[12];
-    float alt, speed, course;
+    /* Parse tutti i campi come stringhe (15 campi) */
+    char mode_str[8] = {0};
+    char gps_svs_str[8] = {0};
+    char glonass_svs_str[8] = {0};
+    char lat_str[16] = {0};
+    char lat_dir_str[4] = {0};
+    char lon_str[16] = {0};
+    char lon_dir_str[4] = {0};
+    char date_str[16] = {0};
+    char time_str[16] = {0};
+    char alt_str[16] = {0};
+    char speed_str[16] = {0};
+    char course_str[16] = {0};
+    char pdop_str[16] = {0};
+    char hdop_str[16] = {0};
+    char vdop_str[16] = {0};
 
-    int parsed = sscanf(start, "%15[^,],%c,%15[^,],%c,%6[^,],%11[^,],%f,%f,%f",
-                        lat_str, &lat_dir,
-                        lon_str, &lon_dir,
-                        date_str, time_str,
-                        &alt, &speed, &course);
+    /* Parsing completo SENZA campo BEIDOU (15 campi) */
+    int parsed = sscanf(start,
+        "%7[^,],%7[^,],%7[^,],"          // mode, GPS-SVs, GLONASS-SVs
+        "%15[^,],%3[^,],"                // lat, N/S
+        "%15[^,],%3[^,],"                // lon, E/W
+        "%15[^,],%15[^,],"               // date, UTC-time
+        "%15[^,],%15[^,],%15[^,],"       // alt, speed, course
+        "%15[^,],%15[^,],%15[^,\r\n]",   // PDOP, HDOP, VDOP
+        mode_str,
+        gps_svs_str, glonass_svs_str,
+        lat_str, lat_dir_str,
+        lon_str, lon_dir_str,
+        date_str, time_str,
+        alt_str, speed_str, course_str,
+        pdop_str, hdop_str, vdop_str);
 
-    if (parsed < 9) {
+    /* Verifica che abbiamo almeno i campi essenziali */
+    if (parsed < 7) {  // mode, GPS-SVs, GLONASS-SVs, lat, N/S, lon, E/W
         return GNSS_ERROR_NO_FIX;
     }
 
-    /* Converti coordinate in gradi decimali */
-    position->latitude = string_to_coordinate(lat_str, lat_dir);
-    position->longitude = string_to_coordinate(lon_str, lon_dir);
-    position->altitude = alt;
-    position->speed_kmh = speed;
-    position->course = course;
+    /* ========== VALORIZZAZIONE CAMPI ESSENZIALI ========== */
 
-    /* Assumi fix 3D se abbiamo tutti i dati */
-    position->fix_type = GNSS_FIX_3D;
-    position->satellites = 6;  /* Valore di default, il modem non lo fornisce direttamente */
+    /* 1. FIX TYPE */
+    int mode = atoi(mode_str);
+    if (mode < 2 || mode > 3) {
+        return GNSS_ERROR_NO_FIX;
+    }
+    position->fix_type = (mode == 2) ? GNSS_FIX_2D : GNSS_FIX_3D;
+
+    /* 2. NUMERO SATELLITI */
+    int gps_svs = atoi(gps_svs_str);
+    int glonass_svs = atoi(glonass_svs_str);
+    position->satellites = gps_svs + glonass_svs;
+
+    /* 3. LATITUDINE (usa valore diretto, applica solo il segno) */
+    if (strlen(lat_str) > 0 && strlen(lat_dir_str) > 0) {
+        position->latitude = atof(lat_str);
+
+        // Applica segno negativo per emisfero Sud
+        //if (lat_dir_str[0] == 'S') {
+        //    position->latitude = -position->latitude;
+        //}
+    } else {
+        return GNSS_ERROR_NO_FIX;
+    }
+
+    /* 4. LONGITUDINE (usa valore diretto, applica solo il segno) */
+    if (strlen(lon_str) > 0 && strlen(lon_dir_str) > 0) {
+        position->longitude = atof(lon_str);
+
+        // Applica segno negativo per emisfero Ovest
+        //if (lon_dir_str[0] == 'W') {
+        //    position->longitude = -position->longitude;
+        //}
+    } else {
+        return GNSS_ERROR_NO_FIX;
+    }
+
+    /* ========== CAMPI OPZIONALI ========== */
+
+    /* ALTITUDINE */
+    if (strlen(alt_str) > 0) {
+        position->altitude = atof(alt_str);
+    }
+
+    /* VELOCITÀ (converti da knots a km/h) */
+    if (strlen(speed_str) > 0) {
+        float speed_knots = atof(speed_str);
+        position->speed_kmh = speed_knots * 1.852f;
+    }
+
+    /* DIREZIONE */
+    if (strlen(course_str) > 0) {
+        position->course = atof(course_str);
+    }
+
+    /* HDOP */
+    if (strlen(hdop_str) > 0) {
+        position->hdop = atof(hdop_str);
+    }
+
+    /* PDOP */
+    if (strlen(pdop_str) > 0) {
+        position->pdop = atof(pdop_str);
+    }
+
+    /* ========== FINALIZZAZIONE ========== */
+
     position->timestamp = Orion_GetTick();
     position->valid = true;
 
@@ -187,9 +305,9 @@ gnss_error_t GNSS_Init(gnss_handle_t *handle, modem_handle_t *modem)
     }
 
     /* Verifica che il modem sia almeno nello stato READY */
-    if (Modem_GetState(modem) < MODEM_STATE_READY) {
-        return GNSS_ERROR_NOT_READY;
-    }
+    //if (Modem_GetState(modem) < MODEM_STATE_READY) {
+    //    return GNSS_ERROR_NOT_READY;
+    //}
 
     /* Reset struttura */
     memset(handle, 0, sizeof(gnss_handle_t));
@@ -242,12 +360,14 @@ gnss_error_t GNSS_PowerOn(gnss_handle_t *handle)
         return GNSS_ERROR;
     }
 
-    if (handle->status.powered) {
-        return GNSS_OK;  /* Già acceso */
-    }
+    /* Accendi alimentazione antenna GPS (LNA) */
+    GPS_LNA_POWER_ON();
+    Orion_Delay_ms(10);  /* Breve delay per stabilizzazione alimentazione */
+
 
     char response[256];
     gnss_error_t err;
+
 
     /* Accendi GPS */
     err = send_gps_command(handle, AT_CMD_GPS_POWER_ON,
@@ -255,6 +375,13 @@ gnss_error_t GNSS_PowerOn(gnss_handle_t *handle)
     if (err != GNSS_OK) {
         return err;
     }
+
+    handle->status.powered = 1;
+
+
+    send_gps_command(handle, "AT+CGNSSMODE=3", response, sizeof(response), 1000);
+
+    send_gps_command(handle, "AT+CGNSSPORTSWITCH=0,1", response, sizeof(response), 1000);
 
     /* Disabilita output NMEA automatico (usiamo polling) */
     send_gps_command(handle, AT_CMD_GPS_NMEA_OFF,
@@ -289,6 +416,9 @@ gnss_error_t GNSS_PowerOff(gnss_handle_t *handle)
     if (err != GNSS_OK) {
         return err;
     }
+
+    /* Spegni alimentazione antenna GPS (LNA) */
+    GPS_LNA_POWER_OFF();
 
     handle->status.powered = false;
     handle->status.fix_valid = false;

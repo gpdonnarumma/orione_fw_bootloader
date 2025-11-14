@@ -6,10 +6,10 @@
 ../App/Src/app_menu.c:266:14:MENU_GetState	4	static
 ../App/Src/app_menu.c:274:6:MENU_IsActive	4	static
 ../App/Src/app_menu.c:287:15:MENU_SetupModem	16	static
-../App/Src/app_menu.c:353:15:MENU_TestReadSensors	112	static
-../App/Src/app_menu.c:419:15:MENU_TestSendSensors	232	static
+../App/Src/app_menu.c:353:15:MENU_TestReadSensors	128	static
+../App/Src/app_menu.c:419:15:MENU_TestSendSensors	248	static
 ../App/Src/app_menu.c:502:15:MENU_TestSendImage	56	static
-../App/Src/app_menu.c:561:15:MENU_InstallDevice	200	static
+../App/Src/app_menu.c:561:15:MENU_InstallDevice	216	static
 ../App/Src/app_menu.c:644:15:MENU_StartAuto	16	static
 ../App/Src/app_menu.c:687:14:MENU_ReadLine	40	static
 ../App/Src/app_menu.c:733:6:MENU_Printf	280	static

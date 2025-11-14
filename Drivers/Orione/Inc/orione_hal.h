@@ -125,6 +125,11 @@ typedef struct {
 #define SENSORS_POWER_OFF() HAL_GPIO_WritePin(VMEMS_EN_PORT, VMEMS_EN_PIN, GPIO_PIN_RESET)
 #define SENSORS_IS_ON()     (HAL_GPIO_ReadPin(VMEMS_EN_PORT, VMEMS_EN_PIN) == GPIO_PIN_SET)
 
+/* === Macro per controllo antenna GPS === */
+#define GPS_LNA_POWER_ON()  HAL_GPIO_WritePin(GPS_LNA_EN_GPIO_Port, GPS_LNA_EN_Pin, GPIO_PIN_SET)
+#define GPS_LNA_POWER_OFF() HAL_GPIO_WritePin(GPS_LNA_EN_GPIO_Port, GPS_LNA_EN_Pin, GPIO_PIN_RESET)
+#define GPS_LNA_IS_ON()     (HAL_GPIO_ReadPin(GPS_LNA_EN_GPIO_Port, GPS_LNA_EN_Pin) == GPIO_PIN_SET)
+
 /* === Macro per controllo camera === */
 #define CAM_RESET_HIGH()    HAL_GPIO_WritePin(CAM_RST_PORT, CAM_RST_PIN, GPIO_PIN_SET)
 #define CAM_RESET_LOW()     HAL_GPIO_WritePin(CAM_RST_PORT, CAM_RST_PIN, GPIO_PIN_RESET)

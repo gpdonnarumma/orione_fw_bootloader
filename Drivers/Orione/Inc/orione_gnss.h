@@ -80,6 +80,8 @@ typedef struct {
     float speed_kmh;                /**< Velocità in km/h */
     float course;                   /**< Direzione in gradi */
     uint8_t satellites;             /**< Numero satelliti utilizzati */
+    float hdop;
+	float pdop;
     gnss_fix_type_t fix_type;       /**< Tipo di fix */
     uint32_t timestamp;             /**< Timestamp acquisizione */
     bool valid;                     /**< Dati validi */
