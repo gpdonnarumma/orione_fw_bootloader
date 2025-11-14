@@ -277,11 +277,10 @@ static void Test_Sensors(void)
 /**
  * @brief  Test 2: Modem e connessione HTTP
  */
+char imei[32] = {0};
 static void Test_Modem(void)
 {
     modem_error_t err;
-    char imei[32] = {0};
-    char json_data[512];  // MODIFICATO: buffer più grande per JSON completo
     uint16_t response_code = 0;
 
     Debug_Printf("\n[TEST] Accensione modem...\r\n");
@@ -341,64 +340,7 @@ static void Test_Modem(void)
         default:                      Debug_Printf("UNKNOWN\r\n"); break;
     }
 
-    /* === MODIFICATO: Prepara JSON completo con tutti i dati sensori === */
-    Debug_Printf("\n[TEST] Preparazione JSON con dati sensori...\r\n");
 
-    /* Costruisci JSON con: id, tiltX, tiltY, temperatura, batteria, timestamp */
-    snprintf(json_data, sizeof(json_data),
-             "{"
-             "\"id\":\"%s\","
-             "\"tiltX\":%.2f,"
-             "\"tiltY\":%.2f,"
-             "\"temperatura\":%.2f,"
-             "\"batteria\":%.2f,"
-             "\"timestamp\":%lu"
-             "}",
-             imei,
-             tilt_data.tilt_x_deg,
-             tilt_data.tilt_y_deg,
-             temp_data.temperature_c,
-             battery_data.voltage_v,
-             HAL_GetTick());
-
-    Debug_Printf("  JSON generato (%d bytes):\r\n%s\r\n", strlen(json_data), json_data);
-
-    /* === MODIFICATO: Inizializza HTTPS/SSL === */
-    Debug_Printf("\n[TEST] Inizializzazione HTTPS/SSL...\r\n");
-    err = Modem_InitHTTPS(&modem_handle);
-    if (err != MODEM_OK) {
-        Debug_Printf("[ERROR] Inizializzazione HTTPS fallita (errore %d)\r\n", err);
-        return;
-    }
-    Debug_Printf("[OK] HTTPS/SSL inizializzato\r\n");
-
-    /* === MODIFICATO: Invia HTTP POST via SSL === */
-    Debug_Printf("\n[TEST] Invio HTTP POST via SSL...\r\n");
-    Debug_Printf("  URL: %s\r\n", TEST_ENDPOINT_URL);
-
-    err = Modem_HTTPPostViaSSL(&modem_handle, TEST_ENDPOINT_URL,
-                               json_data, &response_code);
-
-    if (err != MODEM_OK) {
-        Debug_Printf("[ERROR] HTTP POST via SSL fallito (errore %d)\r\n", err);
-        Debug_Printf("  Possibili cause:\r\n");
-        Debug_Printf("  - Certificato SSL non valido\r\n");
-        Debug_Printf("  - Server non raggiungibile\r\n");
-        Debug_Printf("  - Timeout connessione\r\n");
-    } else {
-        Debug_Printf("[OK] HTTP POST inviato con successo\r\n");
-        Debug_Printf("  Response Code: %u\r\n", response_code);
-
-        if (response_code == 200 || response_code == 201) {
-            Debug_Printf("  [SUCCESS] Server ha accettato la richiesta\r\n");
-        } else if (response_code >= 400 && response_code < 500) {
-            Debug_Printf("  [WARNING] Errore client (4xx)\r\n");
-        } else if (response_code >= 500) {
-            Debug_Printf("  [WARNING] Errore server (5xx)\r\n");
-        } else {
-            Debug_Printf("  [INFO] Response code: %u\r\n", response_code);
-        }
-    }
 
     Debug_Printf("\n[COMPLETATO] Test modem terminato\r\n");
 }
@@ -406,10 +348,11 @@ static void Test_Modem(void)
 /**
  * @brief  Test 3: GPS
  */
+gnss_position_t position;
 static void Test_GPS(void)
 {
     gnss_error_t err;
-    gnss_position_t position;
+
     uint32_t start_time;
     uint32_t elapsed_time;
 
@@ -497,6 +440,78 @@ static void Test_GPS(void)
     Debug_Printf("\n[COMPLETATO] Test GPS terminato\r\n");
 }
 
+
+static void Test_Send()
+{
+    modem_error_t err;
+
+    char json_data[512];  // MODIFICATO: buffer più grande per JSON completo
+    uint16_t response_code = 0;
+
+    /* === MODIFICATO: Prepara JSON completo con tutti i dati sensori === */
+    Debug_Printf("\n[TEST] Preparazione JSON con dati sensori...\r\n");
+
+    /* Costruisci JSON con: id, tiltX, tiltY, temperatura, batteria, timestamp */
+    snprintf(json_data, sizeof(json_data),
+             "{"
+             "\"id\":\"%s\","
+             "\"tiltX\":%.2f,"
+             "\"tiltY\":%.2f,"
+             "\"temperatura\":%.2f,"
+             "\"batteria\":%.2f,"
+			 "\"lat\":%f,"
+			 "\"lng\":%f,"
+             "\"timestamp\":%lu"
+             "}",
+             imei,
+             tilt_data.tilt_x_deg,
+             tilt_data.tilt_y_deg,
+             temp_data.temperature_c,
+             battery_data.voltage_v,
+			 position.latitude,
+			 position.longitude,
+             HAL_GetTick());
+
+    Debug_Printf("  JSON generato (%d bytes):\r\n%s\r\n", strlen(json_data), json_data);
+
+    /* === MODIFICATO: Inizializza HTTPS/SSL === */
+    Debug_Printf("\n[TEST] Inizializzazione HTTPS/SSL...\r\n");
+    err = Modem_InitHTTPS(&modem_handle);
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] Inizializzazione HTTPS fallita (errore %d)\r\n", err);
+        return;
+    }
+    Debug_Printf("[OK] HTTPS/SSL inizializzato\r\n");
+
+    /* === MODIFICATO: Invia HTTP POST via SSL === */
+    Debug_Printf("\n[TEST] Invio HTTP POST via SSL...\r\n");
+    Debug_Printf("  URL: %s\r\n", TEST_ENDPOINT_URL);
+
+    err = Modem_HTTPPostViaSSL(&modem_handle, TEST_ENDPOINT_URL,
+                               json_data, &response_code);
+
+    if (err != MODEM_OK) {
+        Debug_Printf("[ERROR] HTTP POST via SSL fallito (errore %d)\r\n", err);
+        Debug_Printf("  Possibili cause:\r\n");
+        Debug_Printf("  - Certificato SSL non valido\r\n");
+        Debug_Printf("  - Server non raggiungibile\r\n");
+        Debug_Printf("  - Timeout connessione\r\n");
+    } else {
+        Debug_Printf("[OK] HTTP POST inviato con successo\r\n");
+        Debug_Printf("  Response Code: %u\r\n", response_code);
+
+        if (response_code == 200 || response_code == 201) {
+            Debug_Printf("  [SUCCESS] Server ha accettato la richiesta\r\n");
+        } else if (response_code >= 400 && response_code < 500) {
+            Debug_Printf("  [WARNING] Errore client (4xx)\r\n");
+        } else if (response_code >= 500) {
+            Debug_Printf("  [WARNING] Errore server (5xx)\r\n");
+        } else {
+            Debug_Printf("  [INFO] Response code: %u\r\n", response_code);
+        }
+    }
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -565,18 +580,10 @@ int main(void)
 
       HAL_Delay(1000);
 
-      /* TEST 1: Sensori */
-      Debug_Printf("\r\n");
-      Debug_Printf("========================================\r\n");
-      Debug_Printf(" TEST 1: LETTURA SENSORI\r\n");
-      Debug_Printf("========================================\r\n");
-      Test_Sensors();
-      HAL_Delay(2000);
-
       /* TEST 2: Modem e HTTP */
       Debug_Printf("\r\n");
       Debug_Printf("========================================\r\n");
-      Debug_Printf(" TEST 2: MODEM E CONNESSIONE HTTP\r\n");
+      Debug_Printf(" TEST 2: MODEM E CONNESSIONE\r\n");
       Debug_Printf("========================================\r\n");
       Test_Modem();
       HAL_Delay(2000);
@@ -588,6 +595,24 @@ int main(void)
       Debug_Printf("========================================\r\n");
       Test_GPS();
       HAL_Delay(2000);
+
+      /* TEST 1: Sensori */
+      Debug_Printf("\r\n");
+      Debug_Printf("========================================\r\n");
+      Debug_Printf(" TEST 1: LETTURA SENSORI\r\n");
+      Debug_Printf("========================================\r\n");
+      Test_Sensors();
+      HAL_Delay(2000);
+
+
+      /* TEST 4: HTTP send */
+		Debug_Printf("\r\n");
+		Debug_Printf("========================================\r\n");
+		Debug_Printf(" TEST 3: HTTP SEND\r\n");
+		Debug_Printf("========================================\r\n");
+		Test_Modem();
+		HAL_Delay(2000);
+      Test_Send();
 
       /* Test completato */
       Debug_Printf("\r\n");
