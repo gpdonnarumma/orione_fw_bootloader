@@ -11,6 +11,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "boot_config.h"
 #include "flash_utils.h"
+#include <stdio.h>
 
 /* Private variables ---------------------------------------------------------*/
 static BootConfig_t current_config;

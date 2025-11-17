@@ -24,9 +24,9 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-#include "../../Core/Inc/boot_config.h"
-#include "../../Core/Inc/fw_header.h"
-#include "../../Core/Inc/flash_utils.h"
+#include "boot_config.h"
+#include "fw_header.h"
+#include "flash_utils.h"
 
 /* Private typedef -----------------------------------------------------------*/
 typedef void (*pFunction)(void);

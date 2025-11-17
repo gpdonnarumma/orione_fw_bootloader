@@ -11,6 +11,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "fw_header.h"
 #include "flash_utils.h"
+#include <stdio.h>
 
 /* Private defines -----------------------------------------------------------*/
 #define MAX_FIRMWARE_SIZE           (480 * 1024)        /* 480 KB max */

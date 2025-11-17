@@ -42,7 +42,9 @@ extern "C" {
 /* Flash Memory Map for OTA */
 #define FLASH_BASE_ADDR             0x08000000U
 #define FLASH_TOTAL_SIZE            (1024 * 1024)       /* 1024 KB */
+#ifndef FLASH_PAGE_SIZE
 #define FLASH_PAGE_SIZE             2048U               /* 2 KB per page */
+#endif
 
 /* Bootloader */
 #define BOOTLOADER_START_ADDR       0x08000000U
