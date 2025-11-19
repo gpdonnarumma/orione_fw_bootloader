@@ -52,6 +52,7 @@ extern "C" {
 #define MENU_TEST_SEND_IMAGE        4
 #define MENU_INSTALL_DEVICE         5
 #define MENU_START_AUTO             6
+#define MENU_OTA_UPDATE             7
 
 /* -------------------------------------------------------------------------- */
 /* Public Types                                                               */
@@ -187,6 +188,13 @@ menu_result_t MENU_InstallDevice(void);
  * @note Avvia il sistema in modalità operativa AUTO
  */
 menu_result_t MENU_StartAuto(void);
+
+/**
+ * @brief Handler per Aggiornamento OTA Firmware (voce 7)
+ * @return Risultato operazione
+ * @note Scarica e installa nuovo firmware via HTTPS OTA
+ */
+menu_result_t MENU_OTAUpdate(void);
 
 /* -------------------------------------------------------------------------- */
 /* Utility Functions                                                          */

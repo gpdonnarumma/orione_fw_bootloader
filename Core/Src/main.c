@@ -37,6 +37,10 @@
 #include "orione_gnss.h"
 #include "orione_camera.h"
 
+// Boot config and OTA
+#include "boot_config.h"
+#include "app_ota.h"
+
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -577,6 +581,10 @@ int main(void)
       Debug_Printf("[INIT] Inizializzazione driver...\r\n");
       Test_Init();
       Debug_Printf("[INIT] Inizializzazione completata\r\n\r\n");
+
+      /* Reset boot count (segnala avvio corretto al bootloader) */
+      BootConfig_ResetBootCount();
+      Debug_Printf("[BOOT] Boot count resettato - avvio applicazione confermato\r\n\r\n");
 
       HAL_Delay(1000);
 

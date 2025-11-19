@@ -317,6 +317,65 @@ modem_error_t Modem_HTTPPostViaSSL(modem_handle_t *handle,
                                    const char *json_data,
                                    uint16_t *response_code);
 
+/* --- Funzioni HTTPS raw per OTA download --- */
+
+/**
+ * @brief Apre connessione HTTPS raw (per download firmware OTA)
+ * @param handle: Puntatore handle modem
+ * @param hostname: Hostname server (es: "api.example.com")
+ * @param port: Porta (443 per HTTPS, 80 per HTTP)
+ * @param timeout_ms: Timeout connessione (raccomandato: 30000 ms per handshake SSL)
+ * @retval modem_error_t: MODEM_OK se successo
+ *
+ * @note Esegue handshake SSL/TLS completo
+ * @note Usa channel 0 per la connessione
+ */
+modem_error_t Modem_HTTPS_Open(modem_handle_t *handle,
+                               const char *hostname,
+                               uint16_t port,
+                               uint32_t timeout_ms);
+
+/**
+ * @brief Invia dati raw su connessione HTTPS
+ * @param handle: Puntatore handle modem
+ * @param data: Buffer dati da inviare
+ * @param length: Lunghezza dati (max ~2048 byte)
+ * @param timeout_ms: Timeout invio
+ * @retval modem_error_t: MODEM_OK se successo
+ *
+ * @note Usa per inviare richiesta HTTP GET manuale
+ */
+modem_error_t Modem_HTTPS_Send(modem_handle_t *handle,
+                               const uint8_t *data,
+                               uint16_t length,
+                               uint32_t timeout_ms);
+
+/**
+ * @brief Riceve dati raw da connessione HTTPS
+ * @param handle: Puntatore handle modem
+ * @param buffer: Buffer ricezione (output)
+ * @param max_length: Dimensione massima buffer (max 512 byte per comando)
+ * @param received_length: Byte effettivamente ricevuti (output)
+ * @param timeout_ms: Timeout ricezione
+ * @retval modem_error_t: MODEM_OK se successo, MODEM_ERROR se connessione chiusa
+ *
+ * @note Modem A7663E ritorna max 512 byte per comando CCHRECV
+ * @note Se connessione chiusa da server: ritorna MODEM_ERROR con received_length=0
+ */
+modem_error_t Modem_HTTPS_Receive(modem_handle_t *handle,
+                                  uint8_t *buffer,
+                                  uint16_t max_length,
+                                  uint16_t *received_length,
+                                  uint32_t timeout_ms);
+
+/**
+ * @brief Chiude connessione HTTPS
+ * @param handle: Puntatore handle modem
+ * @param timeout_ms: Timeout chiusura
+ * @retval modem_error_t: MODEM_OK se successo
+ */
+modem_error_t Modem_HTTPS_Close(modem_handle_t *handle, uint32_t timeout_ms);
+
 /* --- Gestione SMS --- */
 
 /**

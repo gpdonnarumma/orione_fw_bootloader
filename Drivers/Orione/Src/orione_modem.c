@@ -1378,4 +1378,297 @@ modem_error_t Modem_GetSignalStrength(modem_handle_t *handle, int8_t *rssi)
     return MODEM_ERROR;
 }
 
+/* ========================================================================== */
+/*                   Funzioni HTTPS raw per OTA download                      */
+/*        Usa TCP/IP con SSL (CIPOPEN + SSL) per download firmware           */
+/* ========================================================================== */
+
+#define OTA_LINK_NUM  1  /**< Link number dedicato per OTA (0 usato per HTTP POST) */
+
+/**
+ * @brief Apre connessione HTTPS (TCP con SSL)
+ */
+modem_error_t Modem_HTTPS_Open(modem_handle_t *handle,
+                               const char *hostname,
+                               uint16_t port,
+                               uint32_t timeout_ms)
+{
+    if (!handle || !handle->uart || !hostname) {
+        return MODEM_ERROR;
+    }
+
+    modem_error_t err;
+    char cmd[MODEM_CMD_BUFFER_SIZE];
+
+    /* 1. Verifica/Apri servizio network */
+    err = send_at_command(handle, "AT+NETOPEN?", 5000);
+    if (err != MODEM_OK) {
+        return MODEM_ERROR_NETWORK;
+    }
+
+    /* Se network chiuso, aprilo */
+    if (strstr(handle->resp_buffer, "+NETOPEN: 0")) {
+        err = send_at_command(handle, "AT+NETOPEN", 120000);
+        if (err != MODEM_OK) {
+            return MODEM_ERROR_NETWORK;
+        }
+
+        if (!wait_for_response(handle, "+NETOPEN: 0", 5000)) {
+            return MODEM_ERROR_NETWORK;
+        }
+    }
+
+    /* 2. Configura SSL context 1 per OTA */
+    /* TLS 1.2 */
+    snprintf(cmd, sizeof(cmd), "AT+CSSLCFG=\"sslversion\",1,4");
+    err = send_at_command(handle, cmd, 5000);
+    if (err != MODEM_OK) {
+        return err;
+    }
+
+    /* Disabilita verifica certificato (per semplicità) */
+    snprintf(cmd, sizeof(cmd), "AT+CSSLCFG=\"authmode\",1,0");
+    err = send_at_command(handle, cmd, 5000);
+    if (err != MODEM_OK) {
+        return err;
+    }
+
+    /* Enable SNI (Server Name Indication) */
+    snprintf(cmd, sizeof(cmd), "AT+CSSLCFG=\"enableSNI\",1,1");
+    err = send_at_command(handle, cmd, 5000);
+    if (err != MODEM_OK) {
+        return err;
+    }
+
+    /* 3. Apri connessione TCP con SSL */
+    /* Formato: AT+CIPOPEN=link,"TCP",host,port,ssl_ctx_id */
+    snprintf(cmd, sizeof(cmd), "AT+CIPOPEN=%d,\"TCP\",\"%s\",%d,1",
+             OTA_LINK_NUM, hostname, port);
+
+    err = send_at_command(handle, cmd, timeout_ms);
+    if (err != MODEM_OK) {
+        return err;
+    }
+
+    /* Attende +CIPOPEN: link,0 (0=success) */
+    char expected[32];
+    snprintf(expected, sizeof(expected), "+CIPOPEN: %d,0", OTA_LINK_NUM);
+    if (!wait_for_response(handle, expected, timeout_ms)) {
+        return MODEM_ERROR;
+    }
+
+    /* 4. Imposta modalità ricezione manuale */
+    err = send_at_command(handle, "AT+CIPRXGET=1", 2000);
+    if (err != MODEM_OK) {
+        return err;
+    }
+
+    return MODEM_OK;
+}
+
+/**
+ * @brief Invia dati raw su connessione HTTPS
+ */
+modem_error_t Modem_HTTPS_Send(modem_handle_t *handle,
+                               const uint8_t *data,
+                               uint16_t length,
+                               uint32_t timeout_ms)
+{
+    if (!handle || !handle->uart || !data || length == 0) {
+        return MODEM_ERROR;
+    }
+
+    char cmd[MODEM_CMD_BUFFER_SIZE];
+
+    /* Prepara comando CIPSEND */
+    snprintf(cmd, sizeof(cmd), "AT+CIPSEND=%d,%d", OTA_LINK_NUM, length);
+
+    if (Orion_UART_SendString(handle->uart, cmd) != HAL_OK ||
+        Orion_UART_SendString(handle->uart, AT_TERMINATOR) != HAL_OK) {
+        return MODEM_ERROR;
+    }
+
+    /* Attende prompt '>' */
+    if (!wait_for_response(handle, ">", 5000)) {
+        return MODEM_ERROR_TIMEOUT;
+    }
+
+    /* Invia dati raw (senza terminatori) */
+    if (Orion_UART_Send(handle->uart, (uint8_t*)data, length) != HAL_OK) {
+        return MODEM_ERROR;
+    }
+
+    /* Attende conferma: +CIPSEND: link,req_len,cnf_len */
+    uint32_t start = Orion_GetTick();
+    memset(handle->resp_buffer, 0, MODEM_RESP_BUFFER_SIZE);
+    uint16_t idx = 0;
+
+    while ((Orion_GetTick() - start) < timeout_ms) {
+        uint8_t byte;
+        if (Orion_UART_Receive(handle->uart, &byte, 1, 10) == HAL_OK) {
+            if (idx < MODEM_RESP_BUFFER_SIZE - 1) {
+                handle->resp_buffer[idx++] = byte;
+                handle->resp_buffer[idx] = '\0';
+
+                if (strstr(handle->resp_buffer, "+CIPSEND:")) {
+                    int link, req_len, cnf_len;
+                    if (sscanf(handle->resp_buffer, "+CIPSEND: %d,%d,%d",
+                              &link, &req_len, &cnf_len) == 3) {
+                        if (cnf_len == length) {
+                            handle->bytes_sent += length;
+                            return MODEM_OK;
+                        }
+                    }
+                }
+
+                if (strstr(handle->resp_buffer, AT_RESP_ERROR)) {
+                    return MODEM_ERROR;
+                }
+            }
+        }
+    }
+
+    return MODEM_ERROR_TIMEOUT;
+}
+
+/**
+ * @brief Riceve dati raw da connessione HTTPS
+ */
+modem_error_t Modem_HTTPS_Receive(modem_handle_t *handle,
+                                  uint8_t *buffer,
+                                  uint16_t max_length,
+                                  uint16_t *received_length,
+                                  uint32_t timeout_ms)
+{
+    if (!handle || !handle->uart || !buffer || !received_length) {
+        return MODEM_ERROR;
+    }
+
+    *received_length = 0;
+    char cmd[MODEM_CMD_BUFFER_SIZE];
+
+    /* 1. Controlla se ci sono dati disponibili */
+    /* AT+CIPRXGET=4,link ritorna rest_len (byte disponibili) */
+    uint32_t start = Orion_GetTick();
+    int rest_len = 0;
+
+    while ((Orion_GetTick() - start) < timeout_ms) {
+        snprintf(cmd, sizeof(cmd), "AT+CIPRXGET=4,%d", OTA_LINK_NUM);
+        modem_error_t err = send_at_command(handle, cmd, 5000);
+
+        if (err == MODEM_OK) {
+            /* Parse +CIPRXGET: 4,link,rest_len */
+            char *rxget = strstr(handle->resp_buffer, "+CIPRXGET: 4");
+            if (rxget) {
+                int link;
+                if (sscanf(rxget, "+CIPRXGET: 4,%d,%d", &link, &rest_len) == 2) {
+                    if (rest_len > 0) {
+                        break;  /* Dati disponibili */
+                    }
+                }
+            }
+        }
+
+        /* Piccolo delay prima di riprovare */
+        Orion_Delay_ms(100);
+    }
+
+    /* Se nessun dato disponibile dopo timeout */
+    if (rest_len == 0) {
+        *received_length = 0;
+        return MODEM_ERROR_TIMEOUT;
+    }
+
+    /* 2. Leggi dati (max 512 byte per volta) */
+    uint16_t to_read = (rest_len > max_length) ? max_length : rest_len;
+    if (to_read > 512) {
+        to_read = 512;  /* Limite modem */
+    }
+
+    snprintf(cmd, sizeof(cmd), "AT+CIPRXGET=2,%d,%d", OTA_LINK_NUM, to_read);
+
+    Orion_UART_Clear(handle->uart);
+    if (Orion_UART_SendString(handle->uart, cmd) != HAL_OK ||
+        Orion_UART_SendString(handle->uart, AT_TERMINATOR) != HAL_OK) {
+        return MODEM_ERROR;
+    }
+
+    /* 3. Parse risposta: +CIPRXGET: 2,link,read_len,rest_len */
+    start = Orion_GetTick();
+    memset(handle->resp_buffer, 0, MODEM_RESP_BUFFER_SIZE);
+    uint16_t idx = 0;
+    bool header_found = false;
+    uint16_t data_len = 0;
+
+    while ((Orion_GetTick() - start) < 10000) {
+        uint8_t byte;
+        if (Orion_UART_Receive(handle->uart, &byte, 1, 10) == HAL_OK) {
+
+            if (!header_found) {
+                /* Cerca header +CIPRXGET: 2 */
+                if (idx < MODEM_RESP_BUFFER_SIZE - 1) {
+                    handle->resp_buffer[idx++] = byte;
+                    handle->resp_buffer[idx] = '\0';
+
+                    char *rxget = strstr(handle->resp_buffer, "+CIPRXGET: 2");
+                    if (rxget) {
+                        int link, read_len, remaining;
+                        if (sscanf(rxget, "+CIPRXGET: 2,%d,%d,%d",
+                                  &link, &read_len, &remaining) == 3) {
+                            data_len = read_len;
+                            header_found = true;
+                            idx = 0;
+
+                            /* Se 0 byte → connessione chiusa */
+                            if (data_len == 0) {
+                                *received_length = 0;
+                                return MODEM_ERROR;
+                            }
+                        }
+                    }
+                }
+            } else {
+                /* Ricevi dati raw */
+                if (idx < data_len && idx < max_length) {
+                    buffer[idx++] = byte;
+                }
+
+                /* Tutti i dati ricevuti */
+                if (idx >= data_len) {
+                    *received_length = data_len;
+                    handle->bytes_received += data_len;
+
+                    /* Attende OK finale */
+                    wait_for_response(handle, AT_RESP_OK, 2000);
+
+                    return MODEM_OK;
+                }
+            }
+        }
+    }
+
+    return MODEM_ERROR_TIMEOUT;
+}
+
+/**
+ * @brief Chiude connessione HTTPS
+ */
+modem_error_t Modem_HTTPS_Close(modem_handle_t *handle, uint32_t timeout_ms)
+{
+    if (!handle || !handle->uart) {
+        return MODEM_ERROR;
+    }
+
+    char cmd[MODEM_CMD_BUFFER_SIZE];
+
+    /* Chiudi socket TCP/SSL */
+    snprintf(cmd, sizeof(cmd), "AT+CIPCLOSE=%d", OTA_LINK_NUM);
+    send_at_command(handle, cmd, timeout_ms);
+
+    /* Piccolo delay per stabilizzazione */
+    Orion_Delay_ms(500);
+
+    return MODEM_OK;
+}
+
 /* End of file ---------------------------------------------------------------*/

@@ -15,6 +15,7 @@
 #include "app_menu.h"
 #include "app_modes.h"
 #include "app_comm.h"
+#include "app_ota.h"
 #include "orione_hal.h"
 #include "orione_sensors.h"
 #include "orione_modem.h"
@@ -200,8 +201,9 @@ void MENU_ShowMain(void)
     MENU_Printf("4. Test Invio immagine\r\n");
     MENU_Printf("5. Installazione dispositivo\r\n");
     MENU_Printf("6. Modalita' AUTO (avvio)\r\n");
+    MENU_Printf("7. Aggiornamento Firmware OTA\r\n");
     MENU_Printf("%s\r\n", MENU_LINE_SEPARATOR);
-    MENU_Printf("Seleziona opzione (1-6): ");
+    MENU_Printf("Seleziona opzione (1-7): ");
 
     menu_ctx.state = MENU_STATE_WAITING_INPUT;
 }
@@ -225,13 +227,13 @@ menu_result_t MENU_ProcessInput(const char *input)
 
     /* Se in attesa di selezione menu */
     if (menu_ctx.state == MENU_STATE_WAITING_INPUT) {
-        if (strlen(input) == 1 && input[0] >= '1' && input[0] <= '6') {
+        if (strlen(input) == 1 && input[0] >= '1' && input[0] <= '7') {
             uint8_t selection = input[0] - '0';
             process_menu_selection(selection);
             return MENU_RESULT_OK;
         } else {
             MENU_Printf("\r\nSelezione non valida. Riprova.\r\n");
-            MENU_Printf("Seleziona opzione (1-6): ");
+            MENU_Printf("Seleziona opzione (1-7): ");
             return MENU_RESULT_INVALID_INPUT;
         }
     }
@@ -677,6 +679,128 @@ menu_result_t MENU_StartAuto(void)
     return result == APP_OK ? MENU_RESULT_OK : MENU_RESULT_ERROR;
 }
 
+/**
+ * @brief Handler per Aggiornamento OTA Firmware (voce 7)
+ */
+menu_result_t MENU_OTAUpdate(void)
+{
+    char firmware_url[256];
+    static ota_handle_t ota_handle = {0};
+
+    MENU_Printf("\r\n\r\n=== AGGIORNAMENTO FIRMWARE OTA ===\r\n");
+    MENU_Printf("%s\r\n", MENU_LINE_SEPARATOR);
+    MENU_Printf("\nQuesta funzione scarichera' un nuovo firmware via HTTPS\r\n");
+    MENU_Printf("e aggiornerà il dispositivo.\r\n\r\n");
+    MENU_Printf("ATTENZIONE: Il dispositivo si riavviera' al termine!\r\n\r\n");
+
+    /* Richiedi URL firmware */
+    MENU_Printf("Inserisci URL firmware (HTTPS):\r\n");
+    MENU_Printf("  Esempio: https://server.com/firmware/orione_v2.0.bin\r\n");
+    MENU_Printf("  URL: ");
+
+    if (MENU_ReadLine(firmware_url, sizeof(firmware_url), 60000) != APP_OK) {
+        MENU_Printf("\r\nTimeout inserimento URL!\r\n");
+        MENU_WaitKey("\r\nPremi un tasto per continuare...");
+        menu_ctx.state = MENU_STATE_IDLE;
+        return MENU_RESULT_TIMEOUT;
+    }
+
+    /* Verifica URL non vuoto */
+    if (strlen(firmware_url) == 0) {
+        MENU_Printf("\r\nURL non valido!\r\n");
+        MENU_WaitKey("\r\nPremi un tasto per continuare...");
+        menu_ctx.state = MENU_STATE_IDLE;
+        return MENU_RESULT_INVALID_INPUT;
+    }
+
+    MENU_Printf("\r\n\r\n%s\r\n", MENU_LINE_SEPARATOR);
+    MENU_Printf("INIZIO DOWNLOAD FIRMWARE OTA\r\n");
+    MENU_Printf("%s\r\n\r\n", MENU_LINE_SEPARATOR);
+
+    /* 1. Inizializza OTA */
+    MENU_Printf("[1/5] Inizializzazione modulo OTA...\r\n");
+    ota_error_t ota_err = OTA_Init(&ota_handle, &g_modem_handle);
+    if (ota_err != OTA_OK) {
+        MENU_Printf("      [ERRORE] Inizializzazione OTA fallita: %s\r\n",
+                    OTA_GetErrorString(ota_err));
+        goto ota_error;
+    }
+    MENU_Printf("      [OK] Modulo OTA pronto\r\n\r\n");
+
+    /* 2. Verifica modem connesso */
+    MENU_Printf("[2/5] Verifica connessione modem...\r\n");
+    if (Modem_GetState(&g_modem_handle) != MODEM_STATE_CONNECTED) {
+        MENU_Printf("      [AVVISO] Modem non connesso, connessione in corso...\r\n");
+
+        if (Modem_PowerOn(&g_modem_handle) != MODEM_OK) {
+            MENU_Printf("      [ERRORE] Power On modem fallito!\r\n");
+            goto ota_error;
+        }
+
+        if (Modem_ConnectNetwork(&g_modem_handle) != MODEM_OK) {
+            MENU_Printf("      [ERRORE] Connessione rete fallita!\r\n");
+            MENU_Printf("      Verificare SIM, APN e copertura rete.\r\n");
+            goto ota_error;
+        }
+    }
+    MENU_Printf("      [OK] Modem connesso alla rete\r\n\r\n");
+
+    /* 3. Download firmware */
+    MENU_Printf("[3/5] Download firmware da: %s\r\n", firmware_url);
+    MENU_Printf("      Attendere, questa operazione puo' richiedere diversi minuti...\r\n\r\n");
+
+    ota_err = OTA_DownloadWithRetry(&ota_handle, firmware_url, 3);
+    if (ota_err != OTA_OK) {
+        MENU_Printf("\r\n      [ERRORE] Download fallito: %s\r\n",
+                    OTA_GetErrorString(ota_err));
+        goto ota_error;
+    }
+    MENU_Printf("\r\n      [OK] Download completato con successo!\r\n\r\n");
+
+    /* 4. Verifica firmware */
+    MENU_Printf("[4/5] Verifica integrita' firmware...\r\n");
+    /* Verifica già eseguita in OTA_Download */
+    if (OTA_GetState(&ota_handle) != OTA_STATE_READY) {
+        MENU_Printf("      [ERRORE] Stato OTA non valido!\r\n");
+        goto ota_error;
+    }
+    MENU_Printf("      [OK] Firmware verificato e pronto\r\n\r\n");
+
+    /* 5. Attivazione e reboot */
+    MENU_Printf("[5/5] Attivazione aggiornamento...\r\n");
+    MENU_Printf("      Il dispositivo si riavviera' tra 5 secondi...\r\n\r\n");
+
+    MENU_Printf("%s\r\n", MENU_LINE_SEPARATOR);
+    MENU_Printf("AGGIORNAMENTO IN CORSO - NON SPEGNERE!\r\n");
+    MENU_Printf("%s\r\n", MENU_LINE_SEPARATOR);
+
+    /* Countdown */
+    for (int i = 5; i > 0; i--) {
+        MENU_Printf("  %d...\r\n", i);
+        Orion_Delay_ms(1000);
+    }
+
+    /* Attiva update e riavvia */
+    ota_err = OTA_ActivateUpdate(&ota_handle);
+
+    /* Se arriviamo qui, c'è stato un errore (normalmente non torna mai) */
+    MENU_Printf("\r\n[ERRORE] Attivazione fallita: %s\r\n",
+                OTA_GetErrorString(ota_err));
+
+ota_error:
+    MENU_Printf("\r\n%s\r\n", MENU_LINE_SEPARATOR);
+    MENU_Printf("AGGIORNAMENTO OTA FALLITO\r\n");
+    MENU_Printf("%s\r\n", MENU_LINE_SEPARATOR);
+
+    /* Cleanup */
+    MENU_Printf("\nPulizia risorse...\r\n");
+    OTA_Cleanup(&ota_handle);
+
+    MENU_WaitKey("\r\nPremi un tasto per continuare...");
+    menu_ctx.state = MENU_STATE_IDLE;
+    return MENU_RESULT_ERROR;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Utility Functions                                                          */
 /* -------------------------------------------------------------------------- */
@@ -871,6 +995,10 @@ static void process_menu_selection(uint8_t selection)
 
         case MENU_START_AUTO:
             MENU_StartAuto();
+            break;
+
+        case MENU_OTA_UPDATE:
+            MENU_OTAUpdate();
             break;
 
         default:
